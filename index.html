@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syntax tree builder</title>
+<meta name="claude:search" content="An interactive builder for generative syntax trees. Paste a sentence in a Semitic or European language, split words into morphemes, gloss them with grammatical features, merge constituents bottom-up by drag and drop, add silent heads, traces, copies and ellipsis, and draw movement arrows. Exports a tree image with an interlinear gloss, labelled bracket notation and LaTeX forest code.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Noto+Serif:ital,wght@0,400;0,600;1,400&family=Noto+Serif+Hebrew:wght@400;600&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Sans+Syriac:wght@400;600&family=Noto+Serif+Ethiopic:wght@400;600&family=Noto+Sans+Ugaritic&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise scholarly workbench, calm like a typeset syntax handout
+   IDEA: a figure plate from a syntax textbook, being built on the desk
+   PICTURE: the live tree itself, large, with its interlinear gloss beneath
+   COLOUR and TYPE: white paper, ink, carmine for selection and movement, prussian for silent elements; Literata UI, Noto Serif family for the tree
+   LAYOUT: compact input band, then toolbar, canvas and inspector side by side; outputs below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--pn:light-dark(#f1f2f5,#171b22);--paper:light-dark(#ffffff,#12161c);--ink:light-dark(#10131a,#e7e9ee);--mute:light-dark(#566072,#9aa3b2);--ln:light-dark(#d3d8e0,#2c333e);--red:light-dark(#c1121f,#ff6b72);--blue:light-dark(#0b4f8a,#7ab8f2);--sel:light-dark(#fde8ea,#3b1c22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0;text-wrap:balance;font-weight:600}
+.band{padding:clamp(18px,3vw,34px) max(4vw,14px)}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button,.btn{min-height:40px;padding:6px 14px;border:1px solid var(--ln);background:var(--bg);border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:inherit}
+button:hover:not(:disabled),.btn:hover{border-color:var(--ink)}button:disabled{opacity:.38;cursor:default}
+button.pri,button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input,select,textarea{border:1px solid var(--ln);border-radius:8px;padding:8px 10px;background:var(--bg);min-height:42px;width:100%}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hd{display:flex;gap:16px;align-items:center;padding-bottom:8px}
+.hd svg{flex:none;width:46px;height:46px}
+.hd h1{font-size:clamp(28px,4vw,40px)}
+.hd p{margin:.3em 0 0;color:var(--mute);max-width:70ch}
+</style>
+<header class="band hd">
+  <svg viewBox="0 0 46 46" aria-hidden="true"><g stroke="currentColor" stroke-width="2" fill="none"><path d="M23 9 11 25M23 9l12 16M35 25l-6 12M35 25l6 12"/></g><circle cx="23" cy="7" r="4" fill="#c1121f"/><circle cx="11" cy="27" r="3.4" fill="currentColor"/><circle cx="35" cy="27" r="3.4" fill="currentColor"/><circle cx="29" cy="39" r="3" fill="currentColor"/><circle cx="41" cy="39" r="3" fill="none" stroke="#0b4f8a" stroke-width="1.6" stroke-dasharray="2 2"/></svg>
+  <div><h1>Syntax tree builder</h1><p>Split and gloss each word, then merge constituents into a generative tree, with silent heads, traces, copies and ellipsis.</p></div>
+</header>
+
+<style>
+.in{background:var(--pn);padding-block:18px}
+.ig{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr) auto;gap:12px;align-items:end}
+.f{display:grid;gap:4px}.f>span{font-size:13px;color:var(--mute)}
+.in textarea{resize:vertical;font-family:"Noto Serif","Noto Serif Hebrew","Noto Naskh Arabic","Noto Sans Syriac","Noto Serif Ethiopic","Noto Sans Ugaritic",serif;font-size:18px}
+.trn{margin-top:10px}
+.kb{margin-top:10px;display:grid;gap:8px}
+.kb .keys{display:flex;flex-wrap:wrap;gap:4px}
+.kb .keys button{flex-direction:column;gap:0;min-width:46px;min-height:50px;padding:3px 6px;line-height:1.1}
+.kb .keys b{font:22px "Noto Sans Ugaritic",serif}.kb .keys small{font-size:13px;color:var(--mute)}
+.kb .keys button:hover small{color:inherit}
+.sets{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:14px;align-items:center}
+.sg{display:flex;align-items:center;flex-wrap:wrap}
+.sg>span{font-size:13px;color:var(--mute);margin-inline-end:8px}
+.sg button{border-radius:0;min-height:34px;padding:3px 10px;font-size:14px;margin-inline-start:-1px}
+.sg button:first-of-type{border-start-start-radius:8px;border-end-start-radius:8px}
+.sg button:last-of-type{border-start-end-radius:8px;border-end-end-radius:8px}
+.cks{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}
+.cks label{display:flex;gap:6px;align-items:center;min-height:34px;cursor:pointer}
+.cks input,.tg input{width:18px;height:18px;min-height:0;accent-color:var(--red);margin:0}
+@media(max-width:640px){.ig{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band in">
+  <div class="ig">
+    <label class="f"><span>Language</span><select id="lang"></select></label>
+    <label class="f"><span>Sentence</span><textarea id="txt" rows="2" dir="auto" placeholder="Type or paste a sentence"></textarea></label>
+    <button id="build" class="pri">Build words</button>
+  </div>
+  <div class="kb" id="kb" hidden>
+    <div class="ch" style="margin:0"><span class="mute">Ugaritic keyboard: tap a sign to type it. Or type in Latin transliteration and convert.</span><span class="row"><button id="kbConv">Latin → cuneiform</button><button id="kbBack" aria-label="Delete last sign">⌫</button></span></div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <label class="f trn"><span>Free translation</span><input id="trn" dir="auto" placeholder="Translation shown under the gloss"></label>
+  <div class="sets" id="sets">
+    <div class="sg" data-set="fw"><span>Framework</span><button data-v="xbar">X-bar</button><button data-v="bps">Bare phrase structure</button></div>
+    <div class="sg" data-set="dir"><span>Tree</span><button data-v="ltr">Left → right</button><button data-v="rtl">Right → left</button></div>
+    <div class="sg" data-set="mv"><span>Movement</span><button data-v="trace">Traces</button><button data-v="copy">Copies</button></div>
+    <div class="sg" data-set="brk"><span>Brackets &amp; LaTeX</span><button data-v="script">Script</button><button data-v="tr">Transliteration</button></div>
+    <div class="cks">
+      <label><input type="checkbox" data-set="arrows"> Movement arrows</label>
+      <label><input type="checkbox" data-set="align"> Words in one row</label>
+      <label><input type="checkbox" data-set="tr"> Transliteration in tree</label>
+      <label><input type="checkbox" data-set="lg"> Glosses in tree</label>
+      <label><input type="checkbox" data-set="stemGl"> Stem in glosses</label>
+    </div>
+  </div>
+</section>
+
+<style>
+.wk{padding:0 max(4vw,14px) 28px}
+.tb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:12px 0;position:sticky;top:0;background:var(--bg);z-index:5}
+.tb .sp{flex:1}
+.tg{display:flex;gap:6px;align-items:center;font-size:14px;min-height:40px;padding:0 6px;cursor:pointer}
+.pop{position:relative}
+#silm{position:absolute;top:calc(100% + 4px);inset-inline-start:0;background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:6px;display:grid;gap:2px;z-index:20;min-width:240px;box-shadow:0 12px 30px rgb(0 0 0/.18)}
+#silm button{border:0;justify-content:flex-start;min-height:38px;text-align:start}
+#silm b{min-width:3.2em;display:inline-block;color:var(--blue)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px;align-items:start}
+.cvw{border:1px solid var(--ln);border-radius:12px;background:var(--paper);overflow:auto;max-height:74vh;min-height:380px}
+#cv{padding:10px;min-width:min-content}
+#cv svg{display:block;margin:0 auto}
+#cv .empty{color:var(--mute);padding:60px 20px;text-align:center}
+.note{font-size:13px;color:var(--mute);margin:6px 2px 0}
+#insp{background:var(--pn);border-radius:12px;padding:16px;display:grid;gap:12px;position:sticky;top:66px;max-height:calc(100vh - 84px);overflow:auto}
+#insp p{margin:0}
+.kind{font-size:13px;color:var(--mute)}
+.big{font-size:28px;line-height:1.2;font-family:"Noto Serif","Noto Serif Hebrew","Noto Naskh Arabic","Noto Sans Syriac","Noto Serif Ethiopic","Noto Sans Ugaritic",serif}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chips button{min-height:34px;padding:2px 10px;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.two,.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.seg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;border-top:1px solid var(--ln);padding-top:12px}
+.seg input{font-family:"Noto Serif","Noto Serif Hebrew","Noto Naskh Arabic",serif;font-size:18px}
+.gp{font-size:14px}.gp b{font-weight:600;overflow-wrap:anywhere}
+.help{margin:0;padding-inline-start:1.2em;font-size:15px}.help li{margin-bottom:8px}
+.mute{color:var(--mute);font-size:14px}
+@media(max-width:600px){.tb{position:static}.tb button{padding:6px 10px}}
+@media(max-width:920px){.stage{grid-template-columns:minmax(0,1fr)}.cvw{max-height:58vh;min-height:300px}#insp{position:static;max-height:none}}
+</style>
+<section class="wk">
+  <div class="tb" id="tb">
+    <button class="pri" data-act="merge" title="Merge selected nodes (M)">Merge</button>
+    <span class="pop"><button id="bSil" aria-expanded="false">+ Silent ▾</button><div id="silm" hidden></div></span>
+    <button data-act="trace">Leave trace</button>
+    <button data-act="coindex">Coindex</button>
+    <button data-act="detach">Detach</button>
+    <button data-act="del">Delete</button>
+    <label class="tg"><input type="checkbox" id="multi"> Select several</label>
+    <span class="sp"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+    <button id="zo" aria-label="Zoom out">−</button>
+    <button id="fit">Fit</button>
+    <button id="zi" aria-label="Zoom in">+</button>
+  </div>
+  <div class="stage">
+    <div>
+      <div class="cvw" id="cvw"><div id="cv"></div></div>
+      <p class="note" id="note">Sample analysis: a Hebrew relative clause. Replace it with your own sentence above.</p>
+    </div>
+    <aside id="insp" aria-label="Inspector"></aside>
+  </div>
+</section>
+
+<style>
+.out{border-top:1px solid var(--ln)}
+.out h2{font-size:30px;margin-bottom:16px}
+.og{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 34px}
+.card{border-top:2px solid var(--ink);padding-top:10px}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.ch h3{font-size:20px}
+pre{background:var(--pn);padding:12px;border-radius:8px;overflow:auto;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:0;white-space:pre;max-height:340px}
+.scroll{overflow-x:auto}
+.ilt{border-collapse:collapse}.ilt td{padding:2px 16px 2px 0;white-space:nowrap;vertical-align:top}
+.ilt[dir=rtl] td{padding:2px 0 2px 16px}
+.ilt .s td{font-family:"Noto Serif","Noto Serif Hebrew","Noto Naskh Arabic","Noto Sans Syriac","Noto Serif Ethiopic","Noto Sans Ugaritic",serif;font-size:19px}
+.ilt .t td{font-style:italic;color:var(--mute)}.ilt .g td{font-size:14px}
+.ft{font-style:italic;margin:8px 0 0}
+@media(max-width:800px){.og{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band out">
+  <h2>Outputs</h2>
+  <div class="og">
+    <div class="card"><div class="ch"><h3>Tree image</h3><button id="exp" class="pri">Export PNG or SVG</button></div><p class="mute">The image carries the full tree, movement arrows, the interlinear gloss and the translation.</p></div>
+    <div class="card"><div class="ch"><h3>Project file</h3><button id="proj">Save or load</button></div><p class="mute">Your work stays in this browser automatically. Save the project file to keep it safe or to move it to another device.</p></div>
+    <div class="card"><div class="ch"><h3>Labelled brackets</h3><button data-copy="brk">Copy</button></div><pre id="brk" dir="ltr"></pre></div>
+    <div class="card"><div class="ch"><h3>Interlinear gloss</h3><button data-copy="il">Copy</button></div><div id="il" class="scroll"></div></div>
+    <div class="card" style="grid-column:1/-1"><div class="ch"><h3>LaTeX: forest tree and gb4e gloss</h3><button data-copy="tex">Copy</button></div><pre id="tex" dir="ltr"></pre></div>
+  </div>
+</section>
+
+<style>
+dialog{border:1px solid var(--ln);border-radius:14px;background:var(--bg);color:var(--ink);padding:20px;width:min(900px,94vw);max-height:90vh}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog h3{font-size:22px;margin-bottom:6px}
+dialog img{max-width:100%;border:1px solid var(--ln);border-radius:8px;background:#fff;display:block;margin:12px 0}
+dialog textarea{font:13px/1.4 ui-monospace,Menlo,monospace;margin:10px 0}
+#ghost{position:fixed;left:0;top:0;pointer-events:none;background:var(--red);color:#fff;padding:2px 10px;border-radius:6px;font-weight:600;z-index:50}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,30px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;transition:.25s;z-index:60;max-width:90vw;font-size:15px}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+body.drg{user-select:none;-webkit-user-select:none;cursor:grabbing}
+</style>
+<dialog id="dx">
+  <h3>Export the tree</h3>
+  <img id="dxImg" alt="Preview of the exported tree">
+  <div class="row"><button id="dxPng">Download PNG</button><button id="dxSvg">Download SVG</button><button id="dxCopy">Copy SVG code</button><button id="dxClose">Close</button></div>
+  <p class="mute" style="margin-top:10px">If a download can't start here, right-click or long-press the image to save it. The SVG keeps text as text, for editing in Inkscape or Illustrator.</p>
+</dialog>
+<dialog id="dp">
+  <h3>Project file</h3>
+  <p class="mute">The whole analysis as JSON: words, features, tree, settings.</p>
+  <textarea id="pj" rows="9" spellcheck="false"></textarea>
+  <div class="row"><button id="pjCopy">Copy</button><button id="pjDl">Download</button><button id="pjLoad">Load from text</button><label class="btn">Open file<input type="file" id="pjFile" accept=".json,application/json" hidden></label><button id="pjClose">Close</button></div>
+</dialog>
+<div id="ghost" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r1=n=>Math.round(n*10)/10;
+const TF='"Noto Serif","Noto Serif Hebrew","Noto Naskh Arabic","Noto Sans Syriac","Noto Serif Ethiopic","Noto Sans Ugaritic",serif';
+const PR='′';
+const lab=s=>String(s||'').replace(/'/g,PR);
+const mctx=document.createElement('canvas').getContext('2d');
+const tw=(s,px,wt=400,it)=>{mctx.font=`${it?'italic ':''}${wt} ${px}px ${TF}`;return mctx.measureText(String(s||'')).width};
+
+/* ---------- feature inventory ---------- */
+const FV={stem:{},
+ conj:{SFX:'suffix conj. (qatal / perfect)',PFX:'prefix conj. (yiqtol / imperfect)',WAY:'wayyiqtol',WEQ:'weqatal',PRET:'preterite',PRF:'perfect',DUR:'durative',STAT:'stative'},
+ form:{FIN:'finite',PTCP:'participle',INF:'infinitive',INFC:'infinitive construct',INFA:'infinitive absolute',VN:'verbal noun',CVB:'converb / gerund'},
+ tense:{PST:'past',PRS:'present',FUT:'future'},
+ asp:{PFV:'perfective',IPFV:'imperfective',PROG:'progressive',PRF:'perfect'},
+ mood:{IND:'indicative',SBJV:'subjunctive',JUSS:'jussive',COH:'cohortative',IMP:'imperative',PREC:'precative',COND:'conditional',ENER:'energic'},
+ voice:{ACT:'active',PASS:'passive',MID:'middle'},
+ pers:{1:'first',2:'second',3:'third'},
+ num:{SG:'singular',DU:'dual',PL:'plural'},
+ gen:{M:'masculine',F:'feminine',N:'neuter',C:'common'},
+ case:{NOM:'nominative',ACC:'accusative',GEN:'genitive',DAT:'dative',INS:'instrumental',LOC:'locative / prepositional'},
+ state:{ABS:'absolute',CNST:'construct',EMPH:'emphatic',PRED:'predicative'},
+ def:{DEF:'definite',INDF:'indefinite'}};
+const FN={stem:'Stem / binyan',conj:'Conjugation',form:'Verb form',tense:'Tense',asp:'Aspect',mood:'Mood',voice:'Voice',pers:'Person',num:'Number',gen:'Gender',case:'Case',state:'State',def:'Definiteness'};
+const ORDER=['stem','conj','form','tense','asp','mood','voice','pers','num','gen','case','state','def'];
+const AB={INFA:'INF.ABS',INFC:'INF.CS'};
+const HEB=[['QAL','Qal'],['NIF','Nifal'],['PI','Piel'],['PU','Pual'],['HIF','Hifil'],['HOF','Hofal'],['HIT','Hitpael']];
+const ARC=[['PEAL','Peal'],['PEIL','Peil'],['PAEL','Pael'],['AFEL','Afel / Hafel'],['ITPEEL','Itpeel / Hitpeel'],['ITPAAL','Itpaal / Hitpaal'],['ITTAFAL','Ittafal']];
+const pair=a=>a.map(x=>[x,x]);
+const LANG={
+ heb:{n:'Hebrew (Modern)',dir:'rtl',stem:HEB,f:['stem','form','tense','voice','pers','num','gen','state','def'],v:{form:['FIN','PTCP','INF'],voice:['ACT','PASS'],num:['SG','PL','DU'],gen:['M','F'],state:['ABS','CNST']}},
+ hbo:{n:'Hebrew (Biblical)',dir:'rtl',stem:[...HEB,['POLEL','Polel'],['HISHT','Hishtafel']],f:['stem','conj','form','mood','pers','num','gen','state','def'],v:{conj:['SFX','PFX','WAY','WEQ'],form:['FIN','PTCP','INFC','INFA'],mood:['IND','JUSS','COH','IMP'],gen:['M','F','C'],state:['ABS','CNST']}},
+ arc:{n:'Aramaic',dir:'rtl',stem:ARC,f:['stem','conj','form','mood','voice','pers','num','gen','state'],v:{conj:['SFX','PFX'],form:['FIN','PTCP','INF'],mood:['IND','JUSS','IMP'],voice:['ACT','PASS'],num:['SG','PL'],gen:['M','F'],state:['ABS','CNST','EMPH']}},
+ syc:{n:'Syriac',dir:'rtl',stem:ARC,f:['stem','conj','form','mood','voice','pers','num','gen','state'],v:{conj:['SFX','PFX'],form:['FIN','PTCP','INF'],mood:['IND','IMP'],voice:['ACT','PASS'],num:['SG','PL'],gen:['M','F'],state:['ABS','CNST','EMPH']}},
+ arb:{n:'Arabic',dir:'rtl',stem:['I','II','III','IV','V','VI','VII','VIII','IX','X'].map(r=>[r,'Form '+r]),f:['stem','conj','form','mood','voice','pers','num','gen','case','state','def'],v:{conj:['SFX','PFX'],form:['FIN','PTCP','VN'],mood:['IND','SBJV','JUSS','IMP','ENER'],voice:['ACT','PASS'],gen:['M','F'],case:['NOM','ACC','GEN'],state:['CNST']}},
+ akk:{n:'Akkadian (transliterated)',dir:'ltr',stem:pair(['G','D','Š','N','Gt','Dt','Št','Gtn','Dtn','Štn','Ntn']),f:['stem','conj','form','mood','pers','num','gen','case','state'],v:{conj:['PRET','PRF','DUR','STAT'],form:['FIN','PTCP','INF'],mood:['IND','PREC','IMP'],gen:['M','F','C'],case:['NOM','ACC','GEN'],state:['ABS','CNST','PRED']}},
+ gez:{n:"Ge'ez",dir:'ltr',stem:pair(['G','D','L','CG','CD','CL','tG','tD','tL','CtG']),f:['stem','conj','form','mood','pers','num','gen','case','state'],v:{conj:['SFX','PFX'],form:['FIN','INF','CVB'],mood:['IND','SBJV','IMP'],num:['SG','PL'],gen:['M','F'],case:['NOM','ACC'],state:['CNST']}},
+ uga:{n:'Ugaritic (cuneiform or transliteration)',dir:'ltr',stem:pair(['G','Gt','D','tD','L','Š','Št','N']),f:['stem','conj','form','mood','pers','num','gen','case','state'],v:{conj:['SFX','PFX'],form:['FIN','PTCP','INF'],mood:['IND','JUSS','IMP','ENER'],gen:['M','F'],case:['NOM','ACC','GEN'],state:['ABS','CNST']}},
+ eng:{n:'English',dir:'ltr',f:['form','tense','asp','voice','pers','num','case','def'],v:{form:['FIN','INF','PTCP','CVB'],tense:['PST','PRS'],asp:['PROG','PRF'],voice:['ACT','PASS'],num:['SG','PL'],case:['NOM','ACC','GEN']}},
+ deu:{n:'German',dir:'ltr',f:['form','tense','mood','voice','pers','num','gen','case','def'],v:{form:['FIN','INF','PTCP'],mood:['IND','SBJV','IMP'],voice:['ACT','PASS'],num:['SG','PL'],gen:['M','F','N'],case:['NOM','ACC','DAT','GEN']}},
+ fra:{n:'French',dir:'ltr',f:['form','tense','asp','mood','voice','pers','num','gen','def'],v:{form:['FIN','INF','PTCP'],asp:['PFV','IPFV'],mood:['IND','SBJV','COND','IMP'],voice:['ACT','PASS'],num:['SG','PL'],gen:['M','F']}},
+ rus:{n:'Russian',dir:'ltr',f:['form','tense','asp','mood','voice','pers','num','gen','case'],v:{form:['FIN','INF','PTCP','CVB'],asp:['PFV','IPFV'],mood:['IND','IMP','COND'],voice:['ACT','PASS'],num:['SG','PL'],gen:['M','F','N'],case:['NOM','GEN','DAT','ACC','INS','LOC']}},
+ any:{n:'Other language (all features)',dir:'ltr',stem:'free',f:ORDER,v:{}}
+};
+const UGS=['ʾa','b','g','ḫ','d','h','w','z','ḥ','ṭ','y','k','š','l','m','ḏ','n','ẓ','s','ʿ','p','ṣ','q','r','ṯ','ġ','t','ʾi','ʾu','s̀'];
+const UGC=UGS.map((_,i)=>String.fromCodePoint(0x10380+i)),UGDIV=String.fromCodePoint(0x1039F);
+const UGT=Object.fromEntries(UGC.map((c,i)=>[c,UGS[i]]));
+const hasUg=s=>/[\u{10380}-\u{1039F}]/u.test(s);
+const ugTr=s=>[...s].map(c=>UGT[c]??(c===UGDIV?' ':c)).join('');
+const UGK=UGS.map((t,i)=>[t.normalize('NFC'),UGC[i]]).sort((a,b)=>b[0].length-a[0].length);
+function ugFromLatin(s){s=s.normalize('NFC').replace(/[ʼ’']/g,'ʾ').replace(/[`‘]/g,'ʿ').replace(/s[2₂]/g,'s̀'.normalize('NFC'));let o='';
+ for(let i=0;i<s.length;){const m=UGK.find(([k])=>s.startsWith(k,i));if(m){o+=m[1];i+=m[0].length}else if(s[i]==='ʾ'){o+=UGC[0];i++}else{o+=s[i];i++}}return o}
+const SEM=['heb','hbo','arc','syc','arb','akk','gez','uga'];
+const CHIPC=['N','V','A','P','D','C','T','v','Adv','Pron','K','Neg','Q','Asp','Conj','Num'];
+const CATN={N:'Noun',V:'Verb',A:'Adjective',P:'Preposition',D:'Determiner',C:'Complementizer',T:'Tense',v:'Little v',Adv:'Adverb',Pron:'Pronoun',K:'Case marker',Neg:'Negation',Q:'Question particle',Asp:'Aspect',Conj:'Conjunction',Num:'Numeral'};
+const cap=s=>String(s).charAt(0).toUpperCase()+String(s).slice(1);
+const SIL=[{k:'head',cat:'T',text:'',l:'tense head'},{k:'head',cat:'C',text:'',l:'complementizer head'},{k:'head',cat:'v',text:'',l:'little v'},{k:'head',cat:'D',text:'',l:'null determiner'},{k:'head',cat:'Asp',text:'',l:'aspect head'},{k:'pro',cat:'DP',text:'pro',l:'small pro (pro-drop)'},{k:'pro',cat:'DP',text:'PRO',l:'big PRO'},{k:'pro',cat:'DP',text:'Op',l:'null operator'},{k:'trace',cat:'DP',text:'',l:'trace or copy'},{k:'ellipsis',cat:'VP',text:'',l:'ellipsis site'},{k:'head',cat:'X',text:'',l:'other silent head'}];
+const prof=()=>LANG[S.lang]||LANG.any;
+const vals=k=>{const p=prof();return (p.v&&p.v[k])||Object.keys(FV[k]||{})};
+
+/* ---------- state ---------- */
+const DEFSET={fw:'xbar',dir:'ltr',mv:'trace',arrows:true,align:false,tr:true,lg:false,stemGl:true,brk:'script'};
+const KEY='syntax-tree-builder.v1';
+let S,sel=[],hist=[],fut=[],z=1,typing=false,pending='';
+const N=id=>S.nodes[id];
+const nid=()=>'n'+(S.seq++);
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function norm(j){j.set={...DEFSET,...(j.set||{})};j.lang=LANG[j.lang]?j.lang:'any';let mx=0;for(const id in j.nodes){const x=j.nodes[id];x.kids=x.kids||[];x.f=x.f||{};x.idx=x.idx||'';x.parent=x.parent||null;const m=+String(id).replace(/\D/g,'');if(m>mx)mx=m}j.seq=Math.max(j.seq||0,mx+1);j.words=j.words||[];return j}
+function loadLocal(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.nodes&&Array.isArray(j.words))return norm(j)}catch(e){}return null}
+
+function sample(){
+ S={v:1,lang:'heb',text:'קניתי את העוגה שאשתי אוהבת',tr:'I bought the cake that my wife loves.',words:[],nodes:{},seq:1,sample:true,set:{...DEFSET,dir:'rtl'}};
+ const L=(form,o)=>{const id=nid();S.nodes[id]={id,t:'leaf',cat:'',form,tr:'',gl:'',lem:'',root:'',f:{},sep:'',kids:[],parent:null,idx:'',pos:0,...o};return id};
+ const Q=o=>{const id=nid();S.nodes[id]={id,t:'silent',kind:'head',cat:'',text:'',f:{},kids:[],parent:null,idx:'',pos:0,...o};return id};
+ const P=(label,kids)=>{const id=nid();S.nodes[id]={id,t:'phrase',label,kids,parent:null,idx:''};kids.forEach(k=>S.nodes[k].parent=id);return id};
+ const v=L('קניתי',{cat:'V',tr:'kaniti',gl:'buy',root:'ק-נ-י',f:{stem:'QAL',tense:'PST',pers:'1',num:'SG'},idx:'i',pos:1});
+ const et=L('את',{cat:'K',tr:'et',gl:'ACC',pos:2});
+ const ha=L('ה',{cat:'D',tr:'ha',f:{def:'DEF'},pos:3});
+ const cake=L('עוגה',{cat:'N',tr:'uga',gl:'cake',f:{num:'SG',gen:'F'},sep:'=',pos:3.1});
+ const she=L('ש',{cat:'C',tr:'she',gl:'REL',pos:4});
+ const isht=L('אשת',{cat:'N',tr:'isht',gl:'wife',f:{state:'CNST'},sep:'=',pos:4.1});
+ const yod=L('י',{cat:'D',tr:'i',f:{pers:'1',num:'SG'},sep:'-',pos:4.2});
+ const love=L('אוהבת',{cat:'V',tr:'ohevet',gl:'love',root:'א-ה-ב',f:{stem:'QAL',form:'PTCP',num:'SG',gen:'F'},pos:5});
+ const pro=Q({kind:'pro',cat:'DP',text:'pro',f:{pers:'1',num:'SG'},idx:'j',pos:.5});
+ const T1=Q({cat:'T',f:{tense:'PST'},pos:1.2}),tj=Q({kind:'trace',cat:'DP',idx:'j',pos:1.4}),ti=Q({kind:'trace',cat:'V',idx:'i',pos:1.6});
+ const op=Q({kind:'pro',cat:'DP',text:'Op',idx:'k',pos:3.5}),T2=Q({cat:'T',f:{tense:'PRS'},pos:4.5}),tk=Q({kind:'trace',cat:'DP',idx:'k',pos:5.5});
+ const rel=P('CP',[op,P('C′',[she,P('TP',[P('DP',[isht,yod]),P('T′',[T2,P('VP',[love,tk])])])])]);
+ P('TP',[pro,P('T′',[P('T',[v,T1]),P('VP',[tj,P('V′',[ti,P('KP',[et,P('DP',[ha,P('NP',[cake,rel])])])])])])]);
+ S.words=[{raw:'קניתי',m:[v]},{raw:'את',m:[et]},{raw:'העוגה',m:[ha,cake]},{raw:'שאשתי',m:[she,isht,yod]},{raw:'אוהבת',m:[love]}];
+}
+
+/* ---------- tree helpers ---------- */
+function minpos(id){const x=N(id);if(x.t!=='phrase')return x.pos??0;let m=Infinity;for(const k of x.kids)m=Math.min(m,minpos(k));return m}
+function roots(){return Object.keys(S.nodes).filter(id=>!N(id).parent).sort((a,b)=>minpos(a)-minpos(b))}
+function within(id,anc){let x=N(id);while(x){if(x.id===anc)return true;x=x.parent?N(x.parent):null}return false}
+function unhook(id){const x=N(id);if(x&&x.parent){const p=N(x.parent);p.kids=p.kids.filter(k=>k!==id);x.parent=null}}
+function prune(){let ch=true;while(ch){ch=false;for(const id in S.nodes){const x=N(id);if(x.t==='phrase'&&!x.kids.length){unhook(id);delete S.nodes[id];ch=true}}}}
+function parseLab(l){l=lab(l);if(l.endsWith(PR))return{c:l.slice(0,-1),v:PR};if(l.length>1&&l.endsWith('P'))return{c:l.slice(0,-1),v:'P'};return{c:l,v:''}}
+function yieldOf(id,useTr){const x=N(id);if(x.t==='leaf')return useTr&&x.tr?x.tr:x.form;if(x.t==='silent')return '';return x.kids.map(k=>yieldOf(k,useTr)).filter(Boolean).join(' ')}
+function nextIdx(){const used=new Set(Object.values(S.nodes).map(x=>x.idx).filter(Boolean));for(const c of 'ijklmnopqrsuvwxyz')if(!used.has(c))return c;return 'z'}
+function antecedent(i){return Object.values(S.nodes).find(x=>x.idx===i&&!(x.t==='silent'&&x.kind==='trace'))}
+function feats(x,forGloss){const f=x.f||{},o=[];for(const k of ORDER){const v=f[k];if(!v)continue;if(k==='stem'&&forGloss&&!S.set.stemGl)continue;if(k==='num'&&f.pers)continue;if(k==='pers'){o.push(v+(f.num||''));continue}o.push(AB[v]||v)}return o.join('.')}
+function gloss(x){return [String(x.gl||'').trim(),feats(x,true)].filter(Boolean).join('.')}
+function silMain(x,useTr){
+ if(x.kind==='trace'){if(S.set.mv==='copy'&&x.idx){const a=antecedent(x.idx);const y=a?yieldOf(a.id,useTr):'';if(y)return{s:y,strike:1}}return{s:'t',sub:x.idx}}
+ if(x.kind==='ellipsis')return x.text?{s:x.text,strike:1}:{s:'e'};
+ if(x.kind==='pro')return{s:x.text||'pro'};
+ return{s:x.text||'∅'}}
+function labelInfo(x){const s=x.t==='phrase'?lab(x.label)||'?':(x.cat||'?');const hide=x.t==='silent'&&x.kind==='trace'&&S.set.mv!=='copy';return{s,sub:x.idx&&!hide?x.idx:''}}
+function lines(x){const L=[];
+ if(x.t==='leaf'){L.push({s:x.form,c:'wd',px:18});if(S.set.tr&&x.tr)L.push({s:x.tr,c:'tr',px:13,it:1});if(S.set.lg){const g=gloss(x);if(g)L.push({s:g,c:'gl',px:12})}}
+ else if(x.t==='silent'){L.push({...silMain(x),c:'wd',px:18});if(x.kind==='head'||x.kind==='pro'){const f=feats(x);if(f)L.push({s:'['+f+']',c:'gl',px:12})}}
+ return L}
+function segStr(w){return w.m.map((id,k)=>(k?(N(id).sep||'-'):'')+N(id).form).join('')}
+function inter(){return S.words.map(w=>{const ms=w.m.map(N).filter(Boolean);const j=f=>ms.map((m,k)=>(k?m.sep||'-':'')+f(m)).join('');return{s:j(m=>m.form),t:ms.some(m=>m.tr)?j(m=>m.tr||'?'):'',g:ms.some(m=>gloss(m))?j(m=>gloss(m)||'?'):''}})}
+
+/* ---------- operations ---------- */
+function defLabel(ids){const xs=ids.map(N),bps=S.set.fw==='bps';
+ const heads=xs.filter(x=>x.t==='leaf'||(x.t==='silent'&&x.kind==='head'));
+ const bar=xs.find(x=>x.t==='phrase'&&parseLab(x.label).v===PR);
+ if(bar)return parseLab(bar.label).c+'P';
+ if(heads.length&&heads.length===xs.length&&xs.length>1){const h=heads.find(x=>x.t==='silent')||heads[heads.length-1];return h.cat||'X'}
+ if(heads.length){const c=heads[0].cat||'X';return bps?c+'P':c+PR}
+ const last=xs[xs.length-1];const c=last.t==='phrase'?parseLab(last.label).c:last.cat;return (c||'X')+'P'}
+function mergeSib(ids){const p0=N(ids[0]).parent,p=p0?N(p0):null;
+ const o=p?ids.slice().sort((a,b)=>p.kids.indexOf(a)-p.kids.indexOf(b)):ids.slice().sort((a,b)=>minpos(a)-minpos(b));
+ const m={id:nid(),t:'phrase',label:defLabel(o),kids:o,parent:p?p.id:null,idx:''};S.nodes[m.id]=m;
+ if(p){const i=p.kids.indexOf(o[0]);p.kids=p.kids.filter(k=>!o.includes(k));p.kids.splice(i,0,m.id)}
+ o.forEach(k=>N(k).parent=m.id);return m.id}
+function leaveTrace(id){const x=N(id),p=N(x.parent);const i=x.idx||nextIdx();x.idx=i;
+ const t={id:nid(),t:'silent',kind:'trace',cat:x.t==='phrase'?lab(x.label):x.cat,text:'',f:{},idx:i,parent:p.id,kids:[],pos:minpos(id)};
+ S.nodes[t.id]=t;p.kids[p.kids.indexOf(id)]=t.id;x.parent=null;return t.id}
+function mergeMove(a,b,aFirst){if(a===b)return null;if(within(b,a)){toast("A node can't merge with a part of itself");return null}
+ if(within(a,b)){leaveTrace(a);if(aFirst==null)aFirst=true;pending='Moved: a trace was left behind. Undo to cancel.'}else unhook(a);
+ if(aFirst==null)aFirst=minpos(a)<minpos(b);
+ const B=N(b),p=B.parent?N(B.parent):null,kids=aFirst?[a,b]:[b,a];
+ const m={id:nid(),t:'phrase',label:defLabel(kids),kids,parent:p?p.id:null,idx:''};S.nodes[m.id]=m;
+ if(p)p.kids[p.kids.indexOf(b)]=m.id;kids.forEach(k=>N(k).parent=m.id);return m.id}
+function delNode(id){const x=N(id);if(!x)return;
+ if(x.t==='leaf'){toast('Words stay in the tree. Edit the sentence or the split instead.');return}
+ if(x.t==='phrase'){const p=x.parent?N(x.parent):null;if(p)p.kids.splice(p.kids.indexOf(id),1,...x.kids);x.kids.forEach(k=>N(k).parent=x.parent||null)}else unhook(id);
+ delete S.nodes[id]}
+function buildWords(text){const toks=text.replace(/\u{1039F}/gu,' ').replace(/[.,;:!?"“”„«»()\[\]\u05C3\u060C\u061B\u061F\u0700-\u070D]/g,' ').split(/\s+/).filter(Boolean);
+ S.nodes={};S.words=[];S.text=text;S.tr='';S.sample=false;S.set.dir=prof().dir;sel=[];
+ toks.forEach((t,i)=>{const id=nid();S.nodes[id]={id,t:'leaf',cat:'',form:t,tr:hasUg(t)?ugTr(t):'',gl:'',lem:'',root:'',f:{},sep:'',kids:[],parent:null,idx:'',pos:i+1};S.words.push({raw:t,m:[id]})})}
+function reseg(wi,str){const parts=[];let sep='';
+ for(const tok of str.trim().split(/([-=])/)){if(tok==='-'||tok==='=')sep=tok;else if(tok.trim()){parts.push({sep:parts.length?(sep||'-'):'',form:tok.trim()});sep=''}}
+ if(!parts.length)return;
+ const w=S.words[wi],old=w.m.map(N).filter(Boolean);if(!old.length)return;
+ const first=old[0],par=first.parent?N(first.parent):null;
+ if(par)par.kids[par.kids.indexOf(first.id)]='__';first.parent=null;old.slice(1).forEach(o=>unhook(o.id));
+ const pool=[...old];
+ const ids=parts.map((p,k)=>{const j=pool.findIndex(o=>o.form===p.form);const n=j>=0?pool.splice(j,1)[0]:{id:nid(),t:'leaf',cat:'',form:p.form,tr:hasUg(p.form)?ugTr(p.form):'',gl:'',lem:'',root:'',f:{},kids:[],idx:''};n.sep=p.sep;n.parent=null;n.pos=(wi+1)+k*0.1;S.nodes[n.id]=n;return n.id});
+ pool.forEach(o=>delete S.nodes[o.id]);
+ if(par){par.kids.splice(par.kids.indexOf('__'),1,...ids);ids.forEach(id=>N(id).parent=par.id)}
+ w.m=ids;sel=[ids[0]]}
+
+/* ---------- history ---------- */
+function pushHist(){hist.push(JSON.stringify(S));if(hist.length>150)hist.shift();fut=[]}
+function commit(fn,msg){pushHist();pending='';fn();prune();sel=sel.filter(id=>S.nodes[id]);save();renderAll();if(pending||msg)toast(pending||msg)}
+function afterLoad(){S=norm(S);sel=sel.filter(id=>S.nodes[id]);save();$('#txt').value=S.text||'';$('#trn').value=S.tr||'';$('#lang').value=S.lang;renderAll()}
+function undo(){if(!hist.length)return toast('Nothing to undo');fut.push(JSON.stringify(S));S=JSON.parse(hist.pop());afterLoad()}
+function redo(){if(!fut.length)return;hist.push(JSON.stringify(S));S=JSON.parse(fut.pop());afterLoad()}
+
+/* ---------- layout & drawing ---------- */
+const LH=62,GAP=20,PAD=28,TOP=34;
+function svgCss(c,p=''){const R=[['.e',`stroke:${c.ink};stroke-width:1.1`],['.lb',`fill:${c.ink};font-size:15px;font-weight:600`],['.wd',`fill:${c.ink};font-size:18px`],['.sil .lb, .sil .wd',`fill:${c.blue}`],['.tr',`fill:${c.mute};font-size:13px;font-style:italic`],['.gl',`fill:${c.mute};font-size:12px`],['.sb',`font-size:11px;font-weight:400`],['.mv',`fill:none;stroke:${c.red};stroke-width:1.3`],['.ah',`fill:${c.red}`],['.sk',`stroke:${c.blue};stroke-width:1.2`],['.iw',`fill:${c.ink};font-size:17px`],['.ft',`fill:${c.ink};font-size:14px;font-style:italic`]];return R.map(([s,d])=>s.split(',').map(x=>p+x.trim()).join(',')+`{${d}}`).join('')}
+const LIGHT={ink:'#10131a',mute:'#566072',blue:'#0b4f8a',red:'#c1121f'};
+{const st=document.createElement('style');st.textContent=svgCss({ink:'var(--ink)',mute:'var(--mute)',blue:'var(--blue)',red:'var(--red)'},'#cv ')+'#cv .hit{fill:transparent}#cv .sel .hit{fill:var(--sel)}#cv .sel .lb{fill:var(--red)}#cv .tgt .hit{fill:var(--sel);stroke:var(--red);stroke-dasharray:4 3}#cv [data-id]{cursor:grab;touch-action:none}';document.head.append(st)}
+
+function layout(){
+ const R=roots(),h={},d={},X={},Y={},B={},WY={},LN={},LW={},order=[];
+ const H=id=>{const x=N(id);return h[id]=x.t==='phrase'&&x.kids.length?1+Math.max(...x.kids.map(H)):0};
+ R.forEach(H);const MH=R.length?Math.max(...R.map(r=>h[r])):0;
+ const walk=(id,dd)=>{d[id]=dd;const x=N(id);if(x.t==='phrase'&&x.kids.length)x.kids.forEach(k=>walk(k,dd+1));else order.push(id)};
+ R.forEach(r=>walk(r,MH-h[r]));
+ let maxLD=0;order.forEach(id=>{maxLD=Math.max(maxLD,d[id])});
+ let cx=PAD;
+ for(const id of order){const x=N(id),li=labelInfo(x),ls=x.t==='phrase'?[]:lines(x);LN[id]=ls;let w=tw(li.s,15,600)+(li.sub?tw(li.sub,11)+3:0);for(const l of ls)w=Math.max(w,tw(l.s,l.px,400,l.it)+(l.sub?tw(l.sub,11)+3:0));LW[id]=w;X[id]=cx+w/2;cx+=w+GAP}
+ const treeW=Math.max(cx-GAP+PAD,PAD*2);
+ const px=id=>{const x=N(id);if(!(x.t==='phrase'&&x.kids.length))return X[id];const a=x.kids.map(px);return X[id]=(a[0]+a[a.length-1])/2};R.forEach(px);
+ for(const id in d)Y[id]=TOP+d[id]*LH;
+ let bottom=TOP+10;
+ for(const id of order){let y=(S.set.align?TOP+maxLD*LH:Y[id])+44;WY[id]=y;LN[id].forEach((l,i)=>{if(i)y+=l.px+5;l.y=y});B[id]=LN[id].length?y+5:Y[id]+8;bottom=Math.max(bottom,B[id])}
+ const SB=id=>{const x=N(id);return x.t==='phrase'&&x.kids.length?Math.max(...x.kids.map(SB)):B[id]};
+ const IL=S.words.length?inter():[],anyT=IL.some(c=>c.t),anyG=IL.some(c=>c.g);
+ let ilW=0;const cols=IL.map(c=>{const w=Math.max(tw(c.s,17),anyT?tw(c.t,13,400,1):0,anyG?tw(c.g,12):0);ilW+=w+24;return{...c,w}});ilW=ilW?ilW-24+PAD*2:0;
+ const ftW=S.tr?tw('‘'+S.tr+'’',14,400,1)+PAD*2:0;
+ const W=Math.ceil(Math.max(treeW,ilW,ftW,260)),rtl=S.set.dir==='rtl',off=(W-treeW)/2;
+ for(const id in X)X[id]=off+(rtl?treeW-X[id]:X[id]);
+ const AR=[];
+ if(S.set.arrows)for(const x of Object.values(S.nodes)){if(x.t==='silent'&&x.kind==='trace'&&x.idx&&X[x.id]!=null){const a=antecedent(x.idx);if(a&&X[a.id]!=null)AR.push({x1:X[x.id],y1:B[x.id],x2:X[a.id],y2:SB(a.id)})}}
+ let low=bottom;AR.forEach((a,k)=>{a.yc=bottom+30+16*k;low=Math.max(low,bottom+22+12*k)});
+ const iy=low+(R.length?44:6),start=(W-ilW)/2+PAD;
+ const ry={s:iy,t:iy+20,g:iy+(anyT?38:20)};const fy=(anyG?ry.g:anyT?ry.t:ry.s)+30;
+ const Hh=Math.ceil(IL.length?(S.tr?fy+14:fy-14):low+20);
+ return {X,Y,B,WY,LN,LW,AR,cols,anyT,anyG,W,H:Hh,ry,fy,start,rtl}}
+
+function svgDoc(ex){
+ const L=layout(),zz=ex?1:z;let o='';
+ for(const id in L.Y){const x=N(id);
+  if(x.t==='phrase')x.kids.forEach(k=>{o+=`<line class="e" x1="${r1(L.X[id])}" y1="${r1(L.Y[id]+6)}" x2="${r1(L.X[k])}" y2="${r1(L.Y[k]-16)}"/>`});
+  else if(L.LN[id].length)o+=`<line class="e" x1="${r1(L.X[id])}" y1="${r1(L.Y[id]+6)}" x2="${r1(L.X[id])}" y2="${r1(L.WY[id]-18)}"/>`}
+ for(const id in L.Y){const x=N(id),li=labelInfo(x),X=r1(L.X[id]),Y=L.Y[id],term=x.t!=='phrase';
+  const lw=term?L.LW[id]:tw(li.s,15,600)+(li.sub?tw(li.sub,11)+3:0),top=Y-21,bot=term?L.B[id]:Y+9;
+  let g=`<g data-id="${id}" class="nd${x.t==='silent'?' sil':''}${sel.includes(id)?' sel':''}">`;
+  if(!ex)g+=`<rect class="hit" x="${r1(X-lw/2-8)}" y="${r1(top)}" width="${r1(lw+16)}" height="${r1(bot-top)}" rx="6"/>`;
+  g+=`<text class="lb" x="${X}" y="${r1(Y)}" text-anchor="middle">${esc(li.s)}${li.sub?`<tspan class="sb" dy="4">${esc(li.sub)}</tspan>`:''}</text>`;
+  if(term)for(const l of L.LN[id]){g+=`<text class="${l.c}" x="${X}" y="${r1(l.y)}" text-anchor="middle">${esc(l.s)}${l.sub?`<tspan class="sb" dy="4">${esc(l.sub)}</tspan>`:''}</text>`;
+   if(l.strike){const w=tw(l.s,l.px),yy=r1(l.y-l.px*.3);g+=`<line class="sk" x1="${r1(L.X[id]-w/2-2)}" x2="${r1(L.X[id]+w/2+2)}" y1="${yy}" y2="${yy}"/>`}}
+  o+=g+'</g>'}
+ o+=L.AR.map(a=>`<path class="mv" d="M${r1(a.x1)} ${r1(a.y1)} C${r1(a.x1)} ${r1(a.yc)} ${r1(a.x2)} ${r1(a.yc)} ${r1(a.x2)} ${r1(a.y2+3)}" marker-end="url(#ah)"/>`).join('');
+ let cx=L.start;
+ for(const c of L.cols){const x=r1(L.rtl?L.W-cx:cx),an=L.rtl?'end':'start';
+  o+=`<text class="iw" x="${x}" y="${r1(L.ry.s)}" text-anchor="${an}">${esc(c.s)}</text>`;
+  if(L.anyT)o+=`<text class="tr" x="${x}" y="${r1(L.ry.t)}" text-anchor="${an}">${esc(c.t)}</text>`;
+  if(L.anyG)o+=`<text class="gl" x="${x}" y="${r1(L.ry.g)}" text-anchor="${an}">${esc(c.g)}</text>`;
+  cx+=c.w+24}
+ if(S.tr&&L.cols.length)o+=`<text class="ft" x="${r1(L.rtl?L.W-L.start:L.start)}" y="${r1(L.fy)}" text-anchor="${L.rtl?'end':'start'}">‘${esc(S.tr)}’</text>`;
+ const head=ex?`<style>${svgCss(LIGHT)}</style><rect width="100%" height="100%" fill="#ffffff"/>`:'';
+ return {s:`<svg xmlns="http://www.w3.org/2000/svg" width="${r1(L.W*zz)}" height="${r1(L.H*zz)}" viewBox="0 0 ${L.W} ${L.H}" font-family='${TF}'>${head}<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>${o}</svg>`,W:L.W,H:L.H}}
+
+function drawTree(){const cv=$('#cv');if(!Object.keys(S.nodes).length){cv.innerHTML='<p class="empty">Type a sentence above and press Build words.</p>';return}cv.innerHTML=svgDoc(false).s}
+
+/* ---------- text outputs ---------- */
+function leafPlain(x){const tr=S.set.brk==='tr';if(x.t==='leaf')return tr&&x.tr?x.tr:x.form;const m=silMain(x,tr);let s=m.strike?`⟨${m.s}⟩`:m.s+(m.sub?'_'+m.sub:'');if(x.kind==='head'){const f=feats(x);if(f)s+=`(${f})`}return s.replace(/ /g,'_')}
+function brk(id){const x=N(id),li=labelInfo(x),L=li.s+(li.sub?'_'+li.sub:'');return x.t==='phrase'?`[${L} ${x.kids.map(brk).join(' ')}]`:`[${L} ${leafPlain(x)}]`}
+function ilText(){const R=inter();if(!R.length)return '';const rtl=/[\u0590-\u08FF]/.test(R.map(r=>r.s).join(''));
+ const rows=[];if(!rtl)rows.push(R.map(r=>r.s));if(R.some(c=>c.t))rows.push(R.map(r=>r.t));if(R.some(c=>c.g))rows.push(R.map(r=>r.g));
+ const w=R.map((_,i)=>Math.max(1,...rows.map(r=>[...r[i]].length))+2);
+ const out=[];if(rtl)out.push(R.map(r=>r.s).join(' '));rows.forEach(r=>out.push(r.map((s,i)=>s+' '.repeat(Math.max(1,w[i]-[...s].length))).join('').trimEnd()));
+ if(S.tr)out.push(`‘${S.tr}’`);return out.join('\n')}
+function ilHTML(){const R=inter();if(!R.length)return '<p class="mute">No words yet.</p>';const row=(f,c)=>`<tr class="${c}">${R.map(r=>`<td>${esc(f(r))}</td>`).join('')}</tr>`;
+ return `<table class="ilt" dir="${S.set.dir}">${row(r=>r.s,'s')}${R.some(c=>c.t)?row(r=>r.t,'t'):''}${R.some(c=>c.g)?row(r=>r.g,'g'):''}</table>${S.tr?`<p class="ft">‘${esc(S.tr)}’</p>`:''}`}
+const tex=s=>String(s??'').replace(/[\\{}$&#%_^~]/g,c=>({'\\':'\\textbackslash{}','{':'\\{','}':'\\}','$':'\\$','&':'\\&','#':'\\#','%':'\\%','_':'\\_','^':'\\^{}','~':'\\~{}'}[c])).replace(/′/g,()=>"$'$").replace(/∅/g,()=>'$\\varnothing$');
+function texDoc(){const R=roots();if(!R.length)return '';const useTr=S.set.brk==='tr',draws=[];
+ const fl=id=>{const x=N(id),li=labelInfo(x),L=tex(li.s)+(li.sub?`$_{${li.sub}}$`:'');
+  if(x.t==='phrase')return `[${L}${x.idx?`,name=a${x.idx}`:''} ${x.kids.map(fl).join(' ')}]`;
+  let w,nm='';
+  if(x.t==='leaf'){w=tex(useTr&&x.tr?x.tr:x.form);if(x.idx)nm=`,name=a${x.idx}`}
+  else{const m=silMain(x,useTr);w=m.strike?`\\sout{${tex(m.s)}}`:tex(m.s)+(m.sub?`$_{${m.sub}}$`:'');if(x.kind==='head'){const f=feats(x);if(f)w+=` [${tex(f)}]`}
+   if(x.kind==='trace'&&x.idx){nm=`,name=t${x.id}`;if(antecedent(x.idx))draws.push(`\\draw[->] (t${x.id}) to[out=south,in=south] (a${x.idx});`)}else if(x.idx)nm=`,name=a${x.idx}`}
+  return `[${L} [{${w}}${nm}]]`};
+ const body=R.length>1?`[,phantom ${R.map(fl).join(' ')}]`:fl(R[0]);
+ const IL=inter(),top=IL.map(c=>`{${tex(c.t||c.s)}}`).join(' '),gl=IL.map(c=>`{${tex(c.g||'_')}}`).join(' ');
+ return `% \\usepackage{forest} \\usepackage[normalem]{ulem} \\usepackage{gb4e}
+% Hebrew, Arabic or Syriac script needs XeLaTeX with polyglossia, or switch Brackets & LaTeX to Transliteration
+\\begin{forest}
+${S.set.dir==='rtl'?'for tree={reversed=true}\n':''}${body}
+${draws.join('\n')}
+\\end{forest}
+
+\\begin{exe}
+\\ex
+\\gll ${top}\\\\
+${gl}\\\\
+\\glt ‘${tex(S.tr)}’
+\\end{exe}`}
+function drawOut(){const R=roots();$('#brk').textContent=(R.length?R.map(brk).join('\n'):'—')+(S.words.length?'\n\n'+ilText():'');$('#tex').textContent=texDoc();$('#il').innerHTML=ilHTML()}
+
+/* ---------- inspector ---------- */
+const HELP=`<p class="kind">How it works</p><ol class="help">
+<li><b>Tap a word</b> to set its category, meaning and features. Split prefixes and suffixes in its split field, for example ש=אשת-י.</li>
+<li><b>Drag one node onto another</b> to merge them. Drop on the left or right half to choose the order. Drop on empty paper to detach.</li>
+<li><b>+ Silent</b> adds T, C, v, pro, PRO, Op, a trace or an ellipsis site.</li>
+<li><b>Movement:</b> drag a node onto a node above it that contains it. A trace or copy stays behind, with an arrow. Or select it and press Leave trace.</li>
+<li><b>Select several</b> (or Shift-click), then Merge, for three or more daughters.</li></ol>`;
+const fld=(l,k,v,ph='')=>`<label class="f"><span>${l}</span><input data-k="${k}" value="${esc(v)}" placeholder="${esc(ph)}" dir="auto"></label>`;
+const chipsCat=cur=>`<div class="chips">${CHIPC.map(c=>`<button data-cat="${c}" title="${c}" aria-pressed="${c===cur}">${CATN[c]||c}</button>`).join('')}</div>`;
+function selUI(k,opts,v){if(v&&!opts.some(o=>o[0]===v))opts.push([v,v]);return `<label class="f"><span>${FN[k]}</span><select data-f="${k}">${opts.map(([a,b])=>`<option value="${esc(a)}"${a===v?' selected':''}>${esc(b)}</option>`).join('')}</select></label>`}
+function featsUI(x){const p=prof();return `<div class="fg">${p.f.map(k=>{const v=(x.f||{})[k]||'';
+ if(k==='stem'){if(p.stem==='free')return `<label class="f"><span>${FN.stem}</span><input data-f="stem" value="${esc(v)}"></label>`;if(!p.stem)return '';return selUI(k,[['','—'],...p.stem],v)}
+ return selUI(k,[['','—'],...vals(k).map(a=>[a,cap(FV[k][a]||a)])],v)}).join('')}</div>`}
+function insp(){const el=$('#insp');sel=sel.filter(id=>S.nodes[id]);
+ if(!sel.length){el.innerHTML=HELP;return}
+ if(sel.length>1){el.innerHTML=`<p class="kind">${sel.length} nodes selected</p><p class="big" style="font-size:20px">${sel.map(id=>esc(labelInfo(N(id)).s)).join(' · ')}</p><div class="row"><button class="pri" data-act="merge">Merge</button>${sel.length===2?'<button data-act="coindex">Coindex</button>':''}<button data-act="detach">Detach</button><button data-act="clear">Clear selection</button></div>`;return}
+ const x=N(sel[0]),hasP=!!x.parent;
+ const ord=hasP?`<button data-act="left" aria-label="Move left">◀</button><button data-act="right" aria-label="Move right">▶</button>`:'';
+ const mv=hasP?'<button data-act="trace">Leave trace</button><button data-act="detach">Detach</button>':'';
+ const idx=x.idx?`<p class="gp">Index <b>${esc(x.idx)}</b> <button data-act="unidx" style="min-height:32px;margin-inline-start:6px">Remove index</button></p>`:'';
+ if(x.t==='phrase'){const pl=parseLab(x.label),lv=S.set.fw==='bps'?[['P','Maximal'],['','Minimal']]:[['P','Phrase'],[PR,'Intermediate'],['','Head']];
+  el.innerHTML=`<p class="kind">Phrase node</p>${fld('Label','label',lab(x.label))}<div class="chips">${lv.map(([v,t])=>`<button data-lv="${v}" title="X${v}" aria-pressed="${pl.v===v}">${t}</button>`).join('')}</div>${chipsCat(pl.c)}${idx}<div class="row">${ord}${mv}<button data-act="del">Remove node</button></div>${S.set.fw==='bps'?'<p class="mute">Bare phrase structure: no bar levels; labels come from the head.</p>':''}`;return}
+ if(x.t==='leaf'){const wi=S.words.findIndex(w=>w.m.includes(x.id)),w=S.words[wi],sem=SEM.includes(S.lang);
+  el.innerHTML=`<p class="kind">Word part</p><p class="big" dir="auto">${esc(x.form)}</p>${fld('Category','cat',x.cat,'N, V, D, C…')}${chipsCat(x.cat)}${fld('Meaning','gl',x.gl,'e.g. buy, or ACC for a function word')}<div class="two">${fld('Transliteration','tr',x.tr)}${sem?fld('Root','root',x.root):fld('Lemma','lem',x.lem)}</div>${featsUI(x)}<p class="gp">Gloss: <b>${esc(gloss(x)||'—')}</b></p>${idx}<div class="row">${ord}${mv}</div>
+  <div class="seg"><label class="f"><span>Split “${esc(w?w.raw:x.form)}” into parts</span><input id="seg" dir="auto" value="${esc(w?segStr(w):x.form)}"></label><button data-act="seg" data-w="${wi}">Apply</button></div><p class="mute">Put - between affixes and = before clitics, as in ש=אשת-י.</p>`;return}
+ const K=[['head','Silent head (∅)'],['pro','Null pronoun or operator'],['trace','Trace or copy'],['ellipsis','Ellipsis site']];
+ const tf=x.kind==='trace'?'<p class="mute">Linked to its antecedent by the index. Switch Traces or Copies in the settings above.</p>':fld(x.kind==='ellipsis'?'Elided words':'Shown as','text',x.text,x.kind==='pro'?'pro, PRO, Op':x.kind==='ellipsis'?'words that are not pronounced':'∅');
+ el.innerHTML=`<p class="kind">Silent element</p><label class="f"><span>Type</span><select data-k="kind">${K.map(([a,b])=>`<option value="${a}"${a===x.kind?' selected':''}>${b}</option>`).join('')}</select></label>${fld('Category','cat',x.cat)}${chipsCat(x.cat)}${tf}${x.kind==='head'||x.kind==='pro'?featsUI(x):''}${idx}<div class="row">${ord}${mv}<button data-act="del">Delete</button></div>`}
+
+/* ---------- actions ---------- */
+function doMerge(){const ids=sel.filter(id=>S.nodes[id]);if(!ids.length)return toast('Select nodes to merge');
+ if(new Set(ids.map(id=>N(id).parent||'')).size===1)return commit(()=>{sel=[mergeSib(ids)]});
+ if(ids.length===2)return commit(()=>{const r=mergeMove(ids[0],ids[1]);if(r)sel=[r]});
+ toast('These nodes sit in different places. Merge two at a time.')}
+function act(a,b){const ids=sel.filter(id=>S.nodes[id]),x=ids[0]&&N(ids[0]);
+ switch(a){
+ case 'merge':return doMerge();
+ case 'coindex':if(ids.length!==2)return toast('Select exactly two nodes');return commit(()=>{const[p,q]=ids.map(N);const i=p.idx||q.idx||nextIdx();p.idx=q.idx=i});
+ case 'unidx':return commit(()=>{x.idx=''});
+ case 'trace':if(!x||!x.parent)return toast('Only a node inside a tree can move');return commit(()=>{leaveTrace(x.id);sel=[x.id]},'Now drag it onto the node it merges with');
+ case 'detach':return commit(()=>{ids.forEach(unhook)});
+ case 'del':return commit(()=>{ids.forEach(delNode);sel=sel.filter(id=>S.nodes[id])});
+ case 'left':case 'right':{const p=x&&x.parent&&N(x.parent);if(!p)return;const i=p.kids.indexOf(x.id),j=i+(((a==='left')!==(S.set.dir==='rtl'))?-1:1);if(j<0||j>=p.kids.length)return;return commit(()=>{[p.kids[i],p.kids[j]]=[p.kids[j],p.kids[i]]})}
+ case 'seg':{const v=$('#seg').value;if(!v.trim())return;const wi=+b.dataset.w;return commit(()=>reseg(wi,v))}
+ case 'clear':sel=[];return renderAll()}}
+function addSilent(i){const p=SIL[i];commit(()=>{const ps=Object.values(S.nodes).filter(x=>x.t!=='phrase').map(x=>x.pos||0);const pos=sel.length&&S.nodes[sel[0]]?minpos(sel[0])-0.05:(ps.length?Math.max(...ps)+1:1);const n={id:nid(),t:'silent',kind:p.k,cat:p.cat,text:p.text,f:{},idx:'',kids:[],parent:null,pos};S.nodes[n.id]=n;sel=[n.id]},'Added. Drag it onto the node it merges with.')}
+
+/* ---------- UI glue ---------- */
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3000)}
+async function copy(text,html){try{if(html&&window.ClipboardItem&&navigator.clipboard.write){await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([text],{type:'text/plain'}),'text/html':new Blob([html],{type:'text/html'})})])}else await navigator.clipboard.writeText(text);toast('Copied')}catch(e){try{await navigator.clipboard.writeText(text);toast('Copied')}catch(e2){toast('Copying is blocked here. Select the text and copy it by hand.')}}}
+function renderSets(){$$('#sets .sg').forEach(g=>{const k=g.dataset.set;g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S.set[k]===b.dataset.v))});$$('#sets input[data-set]').forEach(c=>c.checked=!!S.set[c.dataset.set])}
+function renderTools(){const ids=sel.filter(id=>S.nodes[id]),one=ids.length===1&&N(ids[0]),q=a=>$(`#tb [data-act=${a}]`);
+ q('merge').disabled=!ids.length;q('trace').disabled=!(one&&one.parent);q('coindex').disabled=ids.length!==2;q('detach').disabled=!ids.some(id=>N(id).parent);q('del').disabled=!ids.length;$('#undo').disabled=!hist.length;$('#redo').disabled=!fut.length;$('#note').hidden=!S.sample}
+function renderAll(){$('#kb').hidden=S.lang!=='uga';drawTree();insp();drawOut();renderSets();renderTools()}
+function fit(){const L=layout(),cw=$('#cvw').clientWidth-24,ch=$('#cvw').clientHeight-24;z=Math.max(.4,Math.min(1.25,cw/L.W,ch/L.H));drawTree()}
+
+$('#lang').innerHTML=Object.entries(LANG).map(([k,v])=>`<option value="${k}">${esc(v.n)}</option>`).join('');
+$('#silm').innerHTML=SIL.map((p,i)=>`<button data-sil="${i}"><b>${esc(p.k==='trace'?'t':p.k==='ellipsis'?'e':p.text||p.cat)}</b>${esc(p.l)}</button>`).join('');
+$('#bSil').onclick=e=>{e.stopPropagation();const m=$('#silm');m.hidden=!m.hidden;$('#bSil').setAttribute('aria-expanded',!m.hidden)};
+$('#silm').onclick=e=>{const b=e.target.closest('[data-sil]');if(!b)return;$('#silm').hidden=true;addSilent(+b.dataset.sil)};
+document.addEventListener('click',e=>{if(!e.target.closest('.pop'))$('#silm').hidden=true});
+$('#tb').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b)});
+$('#undo').onclick=undo;$('#redo').onclick=redo;
+$('#zi').onclick=()=>{z=Math.min(3,z*1.2);drawTree()};$('#zo').onclick=()=>{z=Math.max(.25,z/1.2);drawTree()};$('#fit').onclick=fit;
+$('#build').onclick=()=>{const t=$('#txt').value.trim();if(!t)return toast('Type or paste a sentence first');commit(()=>buildWords(t),'Words ready. Tap one to analyse it.');$('#trn').value='';fit()};
+$('#keys').innerHTML=UGC.map((c,i)=>`<button data-ug="${c}" title="${UGS[i]}"><b>${c}</b><small>${UGS[i]}</small></button>`).join('')+`<button data-ug="${UGDIV}" title="word divider"><b>${UGDIV}</b><small>divider</small></button><button data-ug=" " title="space"><b>&nbsp;</b><small>space</small></button>`;
+function txtIns(t){const ta=$('#txt'),a=ta.selectionStart??ta.value.length,b=ta.selectionEnd??a;ta.value=ta.value.slice(0,a)+t+ta.value.slice(b);ta.selectionStart=ta.selectionEnd=a+t.length}
+$('#keys').addEventListener('pointerdown',e=>{if(e.target.closest('[data-ug]'))e.preventDefault()});
+$('#keys').onclick=e=>{const b=e.target.closest('[data-ug]');if(b)txtIns(b.dataset.ug)};
+$('#kbBack').onpointerdown=e=>e.preventDefault();
+$('#kbBack').onclick=()=>{const ta=$('#txt'),a=ta.selectionStart??ta.value.length,b=ta.selectionEnd??a;if(a!==b){ta.value=ta.value.slice(0,a)+ta.value.slice(b);ta.selectionStart=ta.selectionEnd=a;return}if(!a)return;const n=/[\uDC00-\uDFFF]/.test(ta.value[a-1])&&a>1?2:1;ta.value=ta.value.slice(0,a-n)+ta.value.slice(a);ta.selectionStart=ta.selectionEnd=a-n};
+$('#kbConv').onclick=()=>{const ta=$('#txt');if(!ta.value.trim())return toast('Type a transliteration first, e.g. ʾargmn ʾilm');ta.value=ugFromLatin(ta.value);toast('Converted. Check ʾa / ʾi / ʾu: a bare ʾ becomes ʾa.')};
+$('#lang').onchange=()=>commit(()=>{S.lang=$('#lang').value});
+$('#trn').addEventListener('input',e=>{if(!typing){pushHist();typing=true}S.tr=e.target.value;save();drawTree();drawOut()});
+$('#trn').addEventListener('blur',()=>{typing=false;renderTools()});
+$('#sets').addEventListener('click',e=>{const b=e.target.closest('.sg button');if(!b)return;const k=b.closest('.sg').dataset.set;commit(()=>{S.set[k]=b.dataset.v})});
+$('#sets').addEventListener('change',e=>{const c=e.target.closest('input[data-set]');if(c)commit(()=>{S.set[c.dataset.set]=c.checked})});
+$('#multi').onchange=()=>{if(!$('#multi').checked&&sel.length>1){sel=sel.slice(-1);renderAll()}};
+
+const ins=$('#insp');
+ins.addEventListener('input',e=>{const t=e.target,x=N(sel[0]);if(!x||t.id==='seg'||t.tagName!=='INPUT')return;
+ if(!typing){pushHist();typing=true}
+ if(t.dataset.k)x[t.dataset.k]=t.value;else if(t.dataset.f){x.f=x.f||{};if(t.value)x.f[t.dataset.f]=t.value;else delete x.f[t.dataset.f]}else return;
+ save();drawTree();drawOut();const gp=$('#insp .gp b');if(gp&&x.t==='leaf')gp.textContent=gloss(x)||'—'});
+ins.addEventListener('focusout',()=>{typing=false;renderTools()});
+ins.addEventListener('change',e=>{const t=e.target,x=N(sel[0]);if(!x||t.tagName!=='SELECT')return;
+ commit(()=>{if(t.dataset.f){x.f=x.f||{};if(t.value)x.f[t.dataset.f]=t.value;else delete x.f[t.dataset.f]}else if(t.dataset.k==='kind')x.kind=t.value})});
+ins.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=N(sel[0]);
+ if(b.dataset.cat!=null&&x)return commit(()=>{if(x.t==='phrase')x.label=b.dataset.cat+parseLab(x.label).v;else x.cat=b.dataset.cat});
+ if(b.dataset.lv!=null&&x)return commit(()=>{x.label=parseLab(x.label).c+b.dataset.lv});
+ if(b.dataset.act)act(b.dataset.act,b)});
+ins.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='seg'){e.preventDefault();act('seg',$('#insp [data-act=seg]'))}});
+
+/* drag, drop, tap */
+const cv=$('#cv'),gh=$('#ghost');let dg=null,hov=null,justDragged=false;
+const hitAt=e=>{const el=document.elementFromPoint(e.clientX,e.clientY);const g=el&&el.closest&&el.closest('#cv [data-id]');return g?g.dataset.id:null};
+const clearHov=()=>{$$('#cv .tgt').forEach(n=>n.classList.remove('tgt'));hov=null};
+cv.addEventListener('pointerdown',e=>{if(e.button>0)return;const g=e.target.closest('[data-id]');if(!g)return;dg={id:g.dataset.id,x:e.clientX,y:e.clientY,on:false,add:e.shiftKey||e.ctrlKey||e.metaKey}});
+addEventListener('pointermove',e=>{if(!dg)return;
+ if(!dg.on){if(Math.hypot(e.clientX-dg.x,e.clientY-dg.y)<8)return;dg.on=true;gh.textContent=labelInfo(N(dg.id)).s;gh.hidden=false;document.body.classList.add('drg')}
+ gh.style.transform=`translate(${e.clientX+14}px,${e.clientY+10}px)`;
+ const t=hitAt(e);if(t!==hov){clearHov();hov=t;if(t&&t!==dg.id)cv.querySelector(`[data-id="${t}"]`)?.classList.add('tgt')}});
+addEventListener('pointerup',e=>{if(!dg)return;const d=dg;dg=null;gh.hidden=true;document.body.classList.remove('drg');clearHov();
+ if(!d.on){const add=d.add||$('#multi').checked;if(add)sel=sel.includes(d.id)?sel.filter(i=>i!==d.id):[...sel,d.id];else sel=sel.length===1&&sel[0]===d.id?[]:[d.id];renderAll();return}
+ justDragged=true;setTimeout(()=>justDragged=false,0);
+ const t=hitAt(e);
+ if(t&&t!==d.id){const r=cv.querySelector(`[data-id="${t}"]`).getBoundingClientRect(),left=e.clientX<r.left+r.width/2;const first=S.set.dir==='rtl'?!left:left;commit(()=>{const m=mergeMove(d.id,t,first);if(m)sel=[m]})}
+ else if(!t){const el=document.elementFromPoint(e.clientX,e.clientY);if(el&&el.closest('#cvw')&&N(d.id).parent)commit(()=>unhook(d.id),'Detached')}});
+addEventListener('pointercancel',()=>{dg=null;gh.hidden=true;document.body.classList.remove('drg');clearHov()});
+$('#cvw').addEventListener('click',e=>{if(justDragged)return;if(!e.target.closest('[data-id]')&&sel.length){sel=[];renderAll()}});
+addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+ if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(mod&&k==='y'){e.preventDefault();redo()}
+ else if((e.key==='Delete'||e.key==='Backspace')&&sel.length){e.preventDefault();act('del')}
+ else if(e.key==='Escape'){sel=[];renderAll()}else if(k==='m'&&!mod&&sel.length)act('merge')});
+
+/* outputs */
+$$('[data-copy]').forEach(b=>b.onclick=()=>{const k=b.dataset.copy;if(k==='il')copy(ilText(),$('#il').innerHTML);else copy($('#'+k).textContent)});
+let expSvg='',pngBlob=null,dl=null;
+try{if(window.claude&&claude.use)claude.use('downloads').then(d=>{dl=d}).catch(()=>{})}catch(e){}
+async function saveFile(name,data,mime){if(dl){try{await dl.save({filename:name,data});toast('Saved')}catch(e){if(!e||e.code!=='declined')toast('Saving is not available here. Right-click or long-press the image instead.')}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:mime}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('#dxPng').onclick=()=>pngBlob?saveFile('syntax-tree.png',pngBlob,'image/png'):toast('The PNG is still being drawn');
+$('#dxSvg').onclick=()=>saveFile('syntax-tree.svg',expSvg,'image/svg+xml');
+$('#pjDl').onclick=()=>saveFile('syntax-tree.json',$('#pj').value,'application/json');
+$('#exp').onclick=()=>{if(!Object.keys(S.nodes).length)return toast('Nothing to export yet');const {s,W,H}=svgDoc(true);expSvg=s;const url='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+ $('#dxImg').src=url;pngBlob=null;
+ const img=new Image();img.onload=()=>{try{const c=document.createElement('canvas'),k=2;c.width=W*k;c.height=H*k;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);$('#dxImg').src=c.toDataURL('image/png');c.toBlob(b=>{pngBlob=b},'image/png')}catch(e){}};img.src=url;$('#dx').showModal()};
+$('#dxCopy').onclick=()=>copy(expSvg);$('#dxClose').onclick=()=>$('#dx').close();
+$('#proj').onclick=()=>{const j=JSON.stringify(S,null,1);$('#pj').value=j;$('#dp').showModal()};
+$('#pjCopy').onclick=()=>copy($('#pj').value);$('#pjClose').onclick=()=>$('#dp').close();
+function loadProject(txt){let j;try{j=JSON.parse(txt)}catch(e){return toast('That is not a valid project file')}if(!j||!j.nodes||!Array.isArray(j.words))return toast('That file has no words or tree in it');pushHist();S=j;sel=[];afterLoad();$('#dp').close();toast('Project loaded');fit()}
+$('#pjLoad').onclick=()=>loadProject($('#pj').value);
+$('#pjFile').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(loadProject);e.target.value=''};
+
+/* start */
+S=loadLocal();if(!S)sample();
+$('#txt').value=S.text||'';$('#trn').value=S.tr||'';$('#lang').value=S.lang;
+renderAll();fit();
+if(document.fonts){document.fonts.ready.then(fit);document.fonts.addEventListener('loadingdone',()=>drawTree())}
+}
+</script>
+</body>
+</html>
