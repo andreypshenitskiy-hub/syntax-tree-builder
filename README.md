@@ -13,7 +13,15 @@ Nothing to install. The whole tool is one HTML file, and your work is saved in y
 - **Builds the tree bottom-up.** Drag one node onto another to merge them. Merge three or more nodes at once with "Select several".
 - **Adds silent material:** T, C, v, D and Asp heads, pro, PRO, null operators, traces, and ellipsis sites.
 - **Draws movement.** Drag a node onto a node above it that contains it. A trace or a struck-through copy stays behind, with a coindex and an arrow.
-- **Offers framework and display options:** X-bar or bare phrase structure, left-to-right or right-to-left trees, traces or copies.
+- **Offers display options:** left-to-right or right-to-left trees, traces or copies.
+
+## Frameworks
+
+- **X-bar.** Bar levels are part of the label. *Project* builds X → X′ → XP above a head in one step. Drop the complement on X′ and the specifier on XP. *Set bar levels from the tree* relabels every node as XP or X′ according to the structure.
+- **Bare phrase structure.** Merge is strictly binary, and there are no unary projections. You choose only the category. Whether a node is maximal (XP) or not (X) is computed from the tree. Nodes can optionally be labelled with their head word, for example {saw, {saw, Mary}}.
+- **Flat.** Any number of daughters, for descriptive trees. Drop a node on a phrase to add it as a daughter.
+
+In X-bar and bare phrase structure, every phrase is checked for exactly one daughter of its own category, its head. A phrase that fails is marked in red.
 
 ## Languages
 

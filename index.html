@@ -76,7 +76,7 @@ input,select,textarea{border:1px solid var(--ln);border-radius:8px;padding:8px 1
   </div>
   <label class="f trn"><span>Free translation</span><input id="trn" dir="auto" placeholder="Translation shown under the gloss"></label>
   <div class="sets" id="sets">
-    <div class="sg" data-set="fw"><span>Framework</span><button data-v="xbar">X-bar</button><button data-v="bps">Bare phrase structure</button></div>
+    <div class="sg" data-set="fw"><span>Framework</span><button data-v="xbar">X-bar</button><button data-v="bps">Bare phrase structure</button><button data-v="flat">Flat</button></div>
     <div class="sg" data-set="dir"><span>Tree</span><button data-v="ltr">Left → right</button><button data-v="rtl">Right → left</button></div>
     <div class="sg" data-set="mv"><span>Movement</span><button data-v="trace">Traces</button><button data-v="copy">Copies</button></div>
     <div class="sg" data-set="brk"><span>Brackets &amp; LaTeX</span><button data-v="script">Script</button><button data-v="tr">Transliteration</button></div>
@@ -86,6 +86,7 @@ input,select,textarea{border:1px solid var(--ln);border-radius:8px;padding:8px 1
       <label><input type="checkbox" data-set="tr"> Transliteration in tree</label>
       <label><input type="checkbox" data-set="lg"> Glosses in tree</label>
       <label><input type="checkbox" data-set="stemGl"> Stem in glosses</label>
+      <label id="hwL"><input type="checkbox" data-set="hw"> Head word as label</label>
     </div>
   </div>
 </section>
@@ -124,6 +125,7 @@ input,select,textarea{border:1px solid var(--ln);border-radius:8px;padding:8px 1
 <section class="wk">
   <div class="tb" id="tb">
     <button class="pri" data-act="merge" title="Merge selected nodes (M)">Merge</button>
+    <button data-act="project" title="Build X′ and XP above the selected head">Project</button>
     <span class="pop"><button id="bSil" aria-expanded="false">+ Silent ▾</button><div id="silm" hidden></div></span>
     <button data-act="trace">Leave trace</button>
     <button data-act="coindex">Coindex</button>
@@ -140,6 +142,7 @@ input,select,textarea{border:1px solid var(--ln);border-radius:8px;padding:8px 1
   <div class="stage">
     <div>
       <div class="cvw" id="cvw"><div id="cv"></div></div>
+      <p class="note" id="warn" style="color:var(--red)" hidden></p>
       <p class="note" id="note">Sample analysis: a Hebrew relative clause. Replace it with your own sentence above.</p>
     </div>
     <aside id="insp" aria-label="Inspector"></aside>
@@ -262,7 +265,7 @@ const prof=()=>LANG[S.lang]||LANG.any;
 const vals=k=>{const p=prof();return (p.v&&p.v[k])||Object.keys(FV[k]||{})};
 
 /* ---------- state ---------- */
-const DEFSET={fw:'xbar',dir:'ltr',mv:'trace',arrows:true,align:false,tr:true,lg:false,stemGl:true,brk:'script'};
+const DEFSET={hw:false,fw:'xbar',dir:'ltr',mv:'trace',arrows:true,align:false,tr:true,lg:false,stemGl:true,brk:'script'};
 const KEY='syntax-tree-builder.v1';
 let S,sel=[],hist=[],fut=[],z=1,typing=false,pending='';
 const N=id=>S.nodes[id];
@@ -302,6 +305,32 @@ function parseLab(l){l=lab(l);if(l.endsWith(PR))return{c:l.slice(0,-1),v:PR};if(
 function yieldOf(id,useTr){const x=N(id);if(x.t==='leaf')return useTr&&x.tr?x.tr:x.form;if(x.t==='silent')return '';return x.kids.map(k=>yieldOf(k,useTr)).filter(Boolean).join(' ')}
 function nextIdx(){const used=new Set(Object.values(S.nodes).map(x=>x.idx).filter(Boolean));for(const c of 'ijklmnopqrsuvwxyz')if(!used.has(c))return c;return 'z'}
 function antecedent(i){return Object.values(S.nodes).find(x=>x.idx===i&&!(x.t==='silent'&&x.kind==='trace'))}
+/* framework logic: heads, projections, relational bar levels */
+const catOf=x=>parseLab(x.t==='phrase'?x.label:(x.cat||'')).c;
+const isHeadT=x=>(x.t==='leaf'||(x.t==='silent'&&x.kind==='head'))&&parseLab(x.cat||'').v!=='P';
+function headDaughter(id){const x=N(id);if(!x||x.t!=='phrase')return null;const c=catOf(x);const m=x.kids.filter(k=>catOf(N(k))===c);if(!m.length)return null;return m.find(k=>N(k).t==='silent'&&N(k).kind==='head')||m.find(k=>N(k).t!=='phrase')||m[m.length-1]}
+function isMax(id){const x=N(id);return !x.parent||headDaughter(x.parent)!==id}
+function lexHead(id,depth=0){let h=id;while(h&&N(h).t==='phrase')h=headDaughter(h);if(!h)return '';const x=N(h);
+ if(x.t==='leaf')return S.set.brk==='tr'&&x.tr?x.tr:x.form;
+ if(x.kind==='trace'&&x.idx&&depth<3){const a=antecedent(x.idx);if(a)return a.t==='leaf'?(S.set.brk==='tr'&&a.tr?a.tr:a.form):lexHead(a.id,depth+1)}return ''}
+function headIssue(id){if(S.set.fw==='flat')return '';const x=N(id);if(!x||x.t!=='phrase')return '';const c=catOf(x);if(!c||c==='X'||c==='?')return '';
+ const cs=x.kids.map(k=>catOf(N(k)));if(cs.some(v=>!v||v==='?'||v==='X'))return '';const n=cs.filter(v=>v===c).length;
+ return n===0?`No daughter of category ${c} heads this ${lab(x.label)}.`:n>1?`${n} daughters have category ${c}: is one an adjunct?`:''}
+function bpsStatus(id){const x=N(id),mx=isMax(id),hd=headDaughter(id);const lh=lexHead(id);
+ return `${mx?'Maximal projection':'Non-maximal projection'} of ${esc(catOf(x)||'?')}${lh?`, head: <b dir="auto">${esc(lh)}</b>`:hd?'':', no head found'}`}
+function autoBars(){let n=0;for(const x of Object.values(S.nodes)){if(x.t!=='phrase')continue;const p=parseLab(x.label);
+ if(p.v===''&&x.kids.every(k=>isHeadT(N(k))||(N(k).t==='phrase'&&parseLab(N(k).label).v==='')))continue;
+ const nl=(p.c||'X')+(isMax(x.id)?'P':PR);if(nl!==lab(x.label)){x.label=nl;n++}}return n}
+function unaryAbove(id,label){const x=N(id),p=x.parent?N(x.parent):null;const m={id:nid(),t:'phrase',label,kids:[id],parent:p?p.id:null,idx:''};S.nodes[m.id]=m;if(p)p.kids[p.kids.indexOf(id)]=m.id;x.parent=m.id;return m.id}
+function attach(a,b,first){if(within(b,a)){toast("A node can't go inside a part of itself");return null}
+ if(within(a,b)){leaveTrace(a);pending='Moved: a trace was left behind. Undo to cancel.'}else unhook(a);
+ const B=N(b);if(first)B.kids.unshift(a);else B.kids.push(a);N(a).parent=b;if(!pending)pending=`Added as a daughter of ${dispLab(B)}`;return b}
+function dropAct(a,b,first){const B=N(b);if(B.kids&&B.kids.includes(a)&&B.kids.length===1)return null;
+ const slot=B.t==='phrase'&&!B.kids.includes(a)&&(B.kids.length===1||S.set.fw==='flat');
+ return slot?attach(a,b,first):mergeMove(a,b,first)}
+function dispLab(x){if(x.t!=='phrase')return x.cat||'?';
+ if(S.set.fw==='bps'){const c=catOf(x)||'?';if(S.set.hw){const h=lexHead(x.id);if(h)return h}return isMax(x.id)&&!(parseLab(x.label).v===''&&x.kids.every(k=>isHeadT(N(k))))?c+'P':c}
+ return lab(x.label)||'?'}
 function feats(x,forGloss){const f=x.f||{},o=[];for(const k of ORDER){const v=f[k];if(!v)continue;if(k==='stem'&&forGloss&&!S.set.stemGl)continue;if(k==='num'&&f.pers)continue;if(k==='pers'){o.push(v+(f.num||''));continue}o.push(AB[v]||v)}return o.join('.')}
 function gloss(x){return [String(x.gl||'').trim(),feats(x,true)].filter(Boolean).join('.')}
 function silMain(x,useTr){
@@ -309,7 +338,7 @@ function silMain(x,useTr){
  if(x.kind==='ellipsis')return x.text?{s:x.text,strike:1}:{s:'e'};
  if(x.kind==='pro')return{s:x.text||'pro'};
  return{s:x.text||'∅'}}
-function labelInfo(x){const s=x.t==='phrase'?lab(x.label)||'?':(x.cat||'?');const hide=x.t==='silent'&&x.kind==='trace'&&S.set.mv!=='copy';return{s,sub:x.idx&&!hide?x.idx:''}}
+function labelInfo(x){const s=dispLab(x);const hide=x.t==='silent'&&x.kind==='trace'&&S.set.mv!=='copy';return{s,sub:x.idx&&!hide?x.idx:''}}
 function lines(x){const L=[];
  if(x.t==='leaf'){L.push({s:x.form,c:'wd',px:18});if(S.set.tr&&x.tr)L.push({s:x.tr,c:'tr',px:13,it:1});if(S.set.lg){const g=gloss(x);if(g)L.push({s:g,c:'gl',px:12})}}
  else if(x.t==='silent'){L.push({...silMain(x),c:'wd',px:18});if(x.kind==='head'||x.kind==='pro'){const f=feats(x);if(f)L.push({s:'['+f+']',c:'gl',px:12})}}
@@ -318,13 +347,14 @@ function segStr(w){return w.m.map((id,k)=>(k?(N(id).sep||'-'):'')+N(id).form).jo
 function inter(){return S.words.map(w=>{const ms=w.m.map(N).filter(Boolean);const j=f=>ms.map((m,k)=>(k?m.sep||'-':'')+f(m)).join('');return{s:j(m=>m.form),t:ms.some(m=>m.tr)?j(m=>m.tr||'?'):'',g:ms.some(m=>gloss(m))?j(m=>gloss(m)||'?'):''}})}
 
 /* ---------- operations ---------- */
-function defLabel(ids){const xs=ids.map(N),bps=S.set.fw==='bps';
- const heads=xs.filter(x=>x.t==='leaf'||(x.t==='silent'&&x.kind==='head'));
+function defLabel(ids){const xs=ids.map(N),fw=S.set.fw,proj=c=>(c||'X')+(fw==='xbar'?PR:'P');
+ const heads=xs.filter(isHeadT);
  const bar=xs.find(x=>x.t==='phrase'&&parseLab(x.label).v===PR);
- if(bar)return parseLab(bar.label).c+'P';
- if(heads.length&&heads.length===xs.length&&xs.length>1){const h=heads.find(x=>x.t==='silent')||heads[heads.length-1];return h.cat||'X'}
- if(heads.length){const c=heads[0].cat||'X';return bps?c+'P':c+PR}
- const last=xs[xs.length-1];const c=last.t==='phrase'?parseLab(last.label).c:last.cat;return (c||'X')+'P'}
+ if(fw==='xbar'&&bar)return parseLab(bar.label).c+'P';
+ if(heads.length===xs.length&&xs.length>1){const sh=heads.find(x=>x.t==='silent');if(sh)return sh.cat||'X';return proj(heads[0].cat)}
+ if(heads.length){const h=heads[0],ph=xs.find(x=>x.t==='phrase');const NOM=['D','N','Pron','Num'],CL=['V','v','T','C','Asp','Neg','Fin','Force','Foc','Top','Mod','Voice'];
+  if(xs.length===2&&ph&&NOM.includes(catOf(h))&&CL.includes(catOf(ph)))return catOf(ph)+(fw==='xbar'?'P':'P');return proj(h.cat)}
+ return (catOf(xs[xs.length-1])||'X')+'P'}
 function mergeSib(ids){const p0=N(ids[0]).parent,p=p0?N(p0):null;
  const o=p?ids.slice().sort((a,b)=>p.kids.indexOf(a)-p.kids.indexOf(b)):ids.slice().sort((a,b)=>minpos(a)-minpos(b));
  const m={id:nid(),t:'phrase',label:defLabel(o),kids:o,parent:p?p.id:null,idx:''};S.nodes[m.id]=m;
@@ -369,7 +399,7 @@ function redo(){if(!fut.length)return;hist.push(JSON.stringify(S));S=JSON.parse(
 const LH=62,GAP=20,PAD=28,TOP=34;
 function svgCss(c,p=''){const R=[['.e',`stroke:${c.ink};stroke-width:1.1`],['.lb',`fill:${c.ink};font-size:15px;font-weight:600`],['.wd',`fill:${c.ink};font-size:18px`],['.sil .lb, .sil .wd',`fill:${c.blue}`],['.tr',`fill:${c.mute};font-size:13px;font-style:italic`],['.gl',`fill:${c.mute};font-size:12px`],['.sb',`font-size:11px;font-weight:400`],['.mv',`fill:none;stroke:${c.red};stroke-width:1.3`],['.ah',`fill:${c.red}`],['.sk',`stroke:${c.blue};stroke-width:1.2`],['.iw',`fill:${c.ink};font-size:17px`],['.ft',`fill:${c.ink};font-size:14px;font-style:italic`]];return R.map(([s,d])=>s.split(',').map(x=>p+x.trim()).join(',')+`{${d}}`).join('')}
 const LIGHT={ink:'#10131a',mute:'#566072',blue:'#0b4f8a',red:'#c1121f'};
-{const st=document.createElement('style');st.textContent=svgCss({ink:'var(--ink)',mute:'var(--mute)',blue:'var(--blue)',red:'var(--red)'},'#cv ')+'#cv .hit{fill:transparent}#cv .sel .hit{fill:var(--sel)}#cv .sel .lb{fill:var(--red)}#cv .tgt .hit{fill:var(--sel);stroke:var(--red);stroke-dasharray:4 3}#cv [data-id]{cursor:grab;touch-action:none}';document.head.append(st)}
+{const st=document.createElement('style');st.textContent=svgCss({ink:'var(--ink)',mute:'var(--mute)',blue:'var(--blue)',red:'var(--red)'},'#cv ')+'#cv .hit{fill:transparent}#cv .sel .hit{fill:var(--sel)}#cv .sel .lb{fill:var(--red)}#cv .wn .lb{fill:var(--red)}#cv .wl{stroke:var(--red);stroke-width:1.4;stroke-dasharray:2 2}#cv .tgt .hit{fill:var(--sel);stroke:var(--red);stroke-dasharray:4 3}#cv [data-id]{cursor:grab;touch-action:none}';document.head.append(st)}
 
 function layout(){
  const R=roots(),h={},d={},X={},Y={},B={},WY={},LN={},LW={},order=[];
@@ -408,6 +438,7 @@ function svgDoc(ex){
   const lw=term?L.LW[id]:tw(li.s,15,600)+(li.sub?tw(li.sub,11)+3:0),top=Y-21,bot=term?L.B[id]:Y+9;
   let g=`<g data-id="${id}" class="nd${x.t==='silent'?' sil':''}${sel.includes(id)?' sel':''}">`;
   if(!ex)g+=`<rect class="hit" x="${r1(X-lw/2-8)}" y="${r1(top)}" width="${r1(lw+16)}" height="${r1(bot-top)}" rx="6"/>`;
+  if(!ex&&!term&&headIssue(id)){g=g.replace('class="nd','class="nd wn');g+=`<line class="wl" x1="${r1(X-lw/2)}" x2="${r1(X+lw/2)}" y1="${r1(Y+4)}" y2="${r1(Y+4)}"/>`}
   g+=`<text class="lb" x="${X}" y="${r1(Y)}" text-anchor="middle">${esc(li.s)}${li.sub?`<tspan class="sb" dy="4">${esc(li.sub)}</tspan>`:''}</text>`;
   if(term)for(const l of L.LN[id]){g+=`<text class="${l.c}" x="${X}" y="${r1(l.y)}" text-anchor="middle">${esc(l.s)}${l.sub?`<tspan class="sb" dy="4">${esc(l.sub)}</tspan>`:''}</text>`;
    if(l.strike){const w=tw(l.s,l.px),yy=r1(l.y-l.px*.3);g+=`<line class="sk" x1="${r1(L.X[id]-w/2-2)}" x2="${r1(L.X[id]+w/2+2)}" y1="${yy}" y2="${yy}"/>`}}
@@ -467,7 +498,8 @@ const HELP=`<p class="kind">How it works</p><ol class="help">
 <li><b>Drag one node onto another</b> to merge them. Drop on the left or right half to choose the order. Drop on empty paper to detach.</li>
 <li><b>+ Silent</b> adds T, C, v, pro, PRO, Op, a trace or an ellipsis site.</li>
 <li><b>Movement:</b> drag a node onto a node above it that contains it. A trace or copy stays behind, with an arrow. Or select it and press Leave trace.</li>
-<li><b>Select several</b> (or Shift-click), then Merge, for three or more daughters.</li></ol>`;
+<li><b>Select several</b> (or Shift-click), then Merge, for three or more daughters.</li>
+<li><b>Framework.</b> X-bar: <i>Project</i> builds X′ and XP above a head; drop the complement on X′ and the specifier on XP. Bare phrase structure: Merge is binary and XP or X is read off the tree. Flat: any number of daughters.</li></ol>`;
 const fld=(l,k,v,ph='')=>`<label class="f"><span>${l}</span><input data-k="${k}" value="${esc(v)}" placeholder="${esc(ph)}" dir="auto"></label>`;
 const chipsCat=cur=>`<div class="chips">${CHIPC.map(c=>`<button data-cat="${c}" title="${c}" aria-pressed="${c===cur}">${CATN[c]||c}</button>`).join('')}</div>`;
 function selUI(k,opts,v){if(v&&!opts.some(o=>o[0]===v))opts.push([v,v]);return `<label class="f"><span>${FN[k]}</span><select data-f="${k}">${opts.map(([a,b])=>`<option value="${esc(a)}"${a===v?' selected':''}>${esc(b)}</option>`).join('')}</select></label>`}
@@ -482,16 +514,21 @@ function insp(){const el=$('#insp');sel=sel.filter(id=>S.nodes[id]);
  const mv=hasP?'<button data-act="trace">Leave trace</button><button data-act="detach">Detach</button>':'';
  const idx=x.idx?`<p class="gp">Index <b>${esc(x.idx)}</b> <button data-act="unidx" style="min-height:32px;margin-inline-start:6px">Remove index</button></p>`:'';
  if(x.t==='phrase'){const pl=parseLab(x.label),lv=S.set.fw==='bps'?[['P','Maximal'],['','Minimal']]:[['P','Phrase'],[PR,'Intermediate'],['','Head']];
-  el.innerHTML=`<p class="kind">Phrase node</p>${fld('Label','label',lab(x.label))}<div class="chips">${lv.map(([v,t])=>`<button data-lv="${v}" title="X${v}" aria-pressed="${pl.v===v}">${t}</button>`).join('')}</div>${chipsCat(pl.c)}${idx}<div class="row">${ord}${mv}<button data-act="del">Remove node</button></div>${S.set.fw==='bps'?'<p class="mute">Bare phrase structure: no bar levels; labels come from the head.</p>':''}`;return}
+  const fw=S.set.fw,iss=headIssue(x.id);
+  const lvl=fw==='bps'?`<p class="gp">${bpsStatus(x.id)}</p><p class="mute">Bare phrase structure: you choose only the category. Whether the node is maximal (XP) or not (X) is read off the tree.</p>`
+   :`<div class="chips">${(fw==='flat'?[['P','Phrase'],['','Word level']]:lv).map(([v,t])=>`<button data-lv="${v}" title="X${v}" aria-pressed="${pl.v===v}">${t}</button>`).join('')}</div>`;
+  el.innerHTML=`<p class="kind">Phrase node</p>${fld(fw==='bps'?'Category':'Label','label',lab(x.label))}${lvl}${chipsCat(pl.c)}${iss?`<p class="gp" style="color:var(--red)">${esc(iss)}</p>`:''}${idx}<div class="row">${ord}${mv}<button data-act="del">Remove node</button></div>${fw==='xbar'?'<div class="row"><button data-act="bars">Set bar levels from the tree</button></div>':''}`;return}
  if(x.t==='leaf'){const wi=S.words.findIndex(w=>w.m.includes(x.id)),w=S.words[wi],sem=SEM.includes(S.lang);
-  el.innerHTML=`<p class="kind">Word part</p><p class="big" dir="auto">${esc(x.form)}</p>${fld('Category','cat',x.cat,'N, V, D, C…')}${chipsCat(x.cat)}${fld('Meaning','gl',x.gl,'e.g. buy, or ACC for a function word')}<div class="two">${fld('Transliteration','tr',x.tr)}${sem?fld('Root','root',x.root):fld('Lemma','lem',x.lem)}</div>${featsUI(x)}<p class="gp">Gloss: <b>${esc(gloss(x)||'—')}</b></p>${idx}<div class="row">${ord}${mv}</div>
+  const pj=S.set.fw==='xbar'&&isHeadT(x)?'<button data-act="project">Project to X′ and XP</button>':'';
+  el.innerHTML=`<p class="kind">Word part</p><p class="big" dir="auto">${esc(x.form)}</p>${fld('Category','cat',x.cat,'N, V, D, C…')}${chipsCat(x.cat)}${fld('Meaning','gl',x.gl,'e.g. buy, or ACC for a function word')}<div class="two">${fld('Transliteration','tr',x.tr)}${sem?fld('Root','root',x.root):fld('Lemma','lem',x.lem)}</div>${featsUI(x)}<p class="gp">Gloss: <b>${esc(gloss(x)||'—')}</b></p>${idx}<div class="row">${pj}${ord}${mv}</div>
   <div class="seg"><label class="f"><span>Split “${esc(w?w.raw:x.form)}” into parts</span><input id="seg" dir="auto" value="${esc(w?segStr(w):x.form)}"></label><button data-act="seg" data-w="${wi}">Apply</button></div><p class="mute">Put - between affixes and = before clitics, as in ש=אשת-י.</p>`;return}
  const K=[['head','Silent head (∅)'],['pro','Null pronoun or operator'],['trace','Trace or copy'],['ellipsis','Ellipsis site']];
  const tf=x.kind==='trace'?'<p class="mute">Linked to its antecedent by the index. Switch Traces or Copies in the settings above.</p>':fld(x.kind==='ellipsis'?'Elided words':'Shown as','text',x.text,x.kind==='pro'?'pro, PRO, Op':x.kind==='ellipsis'?'words that are not pronounced':'∅');
- el.innerHTML=`<p class="kind">Silent element</p><label class="f"><span>Type</span><select data-k="kind">${K.map(([a,b])=>`<option value="${a}"${a===x.kind?' selected':''}>${b}</option>`).join('')}</select></label>${fld('Category','cat',x.cat)}${chipsCat(x.cat)}${tf}${x.kind==='head'||x.kind==='pro'?featsUI(x):''}${idx}<div class="row">${ord}${mv}<button data-act="del">Delete</button></div>`}
+ el.innerHTML=`<p class="kind">Silent element</p><label class="f"><span>Type</span><select data-k="kind">${K.map(([a,b])=>`<option value="${a}"${a===x.kind?' selected':''}>${b}</option>`).join('')}</select></label>${fld('Category','cat',x.cat)}${chipsCat(x.cat)}${tf}${x.kind==='head'||x.kind==='pro'?featsUI(x):''}${idx}<div class="row">${S.set.fw==='xbar'&&x.kind==='head'?'<button data-act="project">Project to X′ and XP</button>':''}${ord}${mv}<button data-act="del">Delete</button></div>`}
 
 /* ---------- actions ---------- */
 function doMerge(){const ids=sel.filter(id=>S.nodes[id]);if(!ids.length)return toast('Select nodes to merge');
+ if(S.set.fw==='bps'&&ids.length!==2)return toast(ids.length===1?'Bare phrase structure has no unary projection: merge two nodes.':'Merge is binary in bare phrase structure: select exactly two nodes, or switch to Flat.');
  if(new Set(ids.map(id=>N(id).parent||'')).size===1)return commit(()=>{sel=[mergeSib(ids)]});
  if(ids.length===2)return commit(()=>{const r=mergeMove(ids[0],ids[1]);if(r)sel=[r]});
  toast('These nodes sit in different places. Merge two at a time.')}
@@ -505,15 +542,20 @@ function act(a,b){const ids=sel.filter(id=>S.nodes[id]),x=ids[0]&&N(ids[0]);
  case 'del':return commit(()=>{ids.forEach(delNode);sel=sel.filter(id=>S.nodes[id])});
  case 'left':case 'right':{const p=x&&x.parent&&N(x.parent);if(!p)return;const i=p.kids.indexOf(x.id),j=i+(((a==='left')!==(S.set.dir==='rtl'))?-1:1);if(j<0||j>=p.kids.length)return;return commit(()=>{[p.kids[i],p.kids[j]]=[p.kids[j],p.kids[i]]})}
  case 'seg':{const v=$('#seg').value;if(!v.trim())return;const wi=+b.dataset.w;return commit(()=>reseg(wi,v))}
+ case 'project':{if(!x)return;if(S.set.fw!=='xbar')return toast('Project is for X-bar mode');const p=parseLab(x.t==='phrase'?x.label:x.cat||'');
+  if(x.t!=='phrase'&&!isHeadT(x))return toast('Select a head (a word or a silent head) to project');if(p.v==='P')return toast('This is already a full phrase');
+  const c=p.c||'X';return commit(()=>{if(p.v===PR){sel=[unaryAbove(x.id,c+'P')]}else{const b=unaryAbove(x.id,c+PR);unaryAbove(b,c+'P');sel=[b]}},p.v===PR?'Added the phrase level. Drag the specifier onto it.':'Projected. Drag the complement onto '+c+PR+' and the specifier onto '+c+'P.')}
+ case 'bars':return commit(()=>{const n=autoBars();pending=n?`Updated ${n} label${n>1?'s':''}`:'Bar levels already match the tree'})
  case 'clear':sel=[];return renderAll()}}
 function addSilent(i){const p=SIL[i];commit(()=>{const ps=Object.values(S.nodes).filter(x=>x.t!=='phrase').map(x=>x.pos||0);const pos=sel.length&&S.nodes[sel[0]]?minpos(sel[0])-0.05:(ps.length?Math.max(...ps)+1:1);const n={id:nid(),t:'silent',kind:p.k,cat:p.cat,text:p.text,f:{},idx:'',kids:[],parent:null,pos};S.nodes[n.id]=n;sel=[n.id]},'Added. Drag it onto the node it merges with.')}
 
 /* ---------- UI glue ---------- */
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3000)}
 async function copy(text,html){try{if(html&&window.ClipboardItem&&navigator.clipboard.write){await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([text],{type:'text/plain'}),'text/html':new Blob([html],{type:'text/html'})})])}else await navigator.clipboard.writeText(text);toast('Copied')}catch(e){try{await navigator.clipboard.writeText(text);toast('Copied')}catch(e2){toast('Copying is blocked here. Select the text and copy it by hand.')}}}
-function renderSets(){$$('#sets .sg').forEach(g=>{const k=g.dataset.set;g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S.set[k]===b.dataset.v))});$$('#sets input[data-set]').forEach(c=>c.checked=!!S.set[c.dataset.set])}
+function renderSets(){$$('#sets .sg').forEach(g=>{const k=g.dataset.set;g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S.set[k]===b.dataset.v))});$$('#sets input[data-set]').forEach(c=>c.checked=!!S.set[c.dataset.set]);$('#hwL').hidden=S.set.fw!=='bps'}
 function renderTools(){const ids=sel.filter(id=>S.nodes[id]),one=ids.length===1&&N(ids[0]),q=a=>$(`#tb [data-act=${a}]`);
- q('merge').disabled=!ids.length;q('trace').disabled=!(one&&one.parent);q('coindex').disabled=ids.length!==2;q('detach').disabled=!ids.some(id=>N(id).parent);q('del').disabled=!ids.length;$('#undo').disabled=!hist.length;$('#redo').disabled=!fut.length;$('#note').hidden=!S.sample}
+ q('merge').disabled=!ids.length;q('project').hidden=S.set.fw!=='xbar';q('project').disabled=!(one&&(isHeadT(one)||(one.t==='phrase'&&parseLab(one.label).v!=='P')));q('trace').disabled=!(one&&one.parent);q('coindex').disabled=ids.length!==2;q('detach').disabled=!ids.some(id=>N(id).parent);q('del').disabled=!ids.length;$('#undo').disabled=!hist.length;$('#redo').disabled=!fut.length;$('#note').hidden=!S.sample;
+ const bad=Object.keys(S.nodes).filter(headIssue);$('#warn').hidden=!bad.length;$('#warn').textContent=bad.length?`${bad.length} node${bad.length>1?'s have':' has'} no clear head of the same category (marked in red). Tap one to see why.`:''}
 function renderAll(){$('#kb').hidden=S.lang!=='uga';drawTree();insp();drawOut();renderSets();renderTools()}
 function fit(){const L=layout(),cw=$('#cvw').clientWidth-24,ch=$('#cvw').clientHeight-24;z=Math.max(.4,Math.min(1.25,cw/L.W,ch/L.H));drawTree()}
 
@@ -536,7 +578,11 @@ $('#kbConv').onclick=()=>{const ta=$('#txt');if(!ta.value.trim())return toast('T
 $('#lang').onchange=()=>commit(()=>{S.lang=$('#lang').value});
 $('#trn').addEventListener('input',e=>{if(!typing){pushHist();typing=true}S.tr=e.target.value;save();drawTree();drawOut()});
 $('#trn').addEventListener('blur',()=>{typing=false;renderTools()});
-$('#sets').addEventListener('click',e=>{const b=e.target.closest('.sg button');if(!b)return;const k=b.closest('.sg').dataset.set;commit(()=>{S.set[k]=b.dataset.v})});
+$('#sets').addEventListener('click',e=>{const b=e.target.closest('.sg button');if(!b)return;const k=b.closest('.sg').dataset.set,v=b.dataset.v,old=S.set[k];if(old===v)return;
+ commit(()=>{S.set[k]=v;if(k!=='fw')return;
+  if(v==='xbar'&&old==='bps'){const n=autoBars();pending=n?`X-bar: ${n} label${n>1?'s':''} set to XP or X′ from the tree.`:'X-bar mode'}
+  else if(v==='bps'){const u=Object.values(S.nodes).filter(x=>x.t==='phrase'&&x.kids.length===1).length;pending=u?`Bare phrase structure: ${u} unary branch${u>1?'es':''} left from before. Merge never makes these, so you may want to remove them.`:'Bare phrase structure: Merge is now binary and XP or X is read off the tree.'}
+  else if(v==='flat')pending='Flat: any number of daughters. Drop a node on a phrase to add it as a daughter.'})});
 $('#sets').addEventListener('change',e=>{const c=e.target.closest('input[data-set]');if(c)commit(()=>{S.set[c.dataset.set]=c.checked})});
 $('#multi').onchange=()=>{if(!$('#multi').checked&&sel.length>1){sel=sel.slice(-1);renderAll()}};
 
@@ -567,7 +613,7 @@ addEventListener('pointerup',e=>{if(!dg)return;const d=dg;dg=null;gh.hidden=true
  if(!d.on){const add=d.add||$('#multi').checked;if(add)sel=sel.includes(d.id)?sel.filter(i=>i!==d.id):[...sel,d.id];else sel=sel.length===1&&sel[0]===d.id?[]:[d.id];renderAll();return}
  justDragged=true;setTimeout(()=>justDragged=false,0);
  const t=hitAt(e);
- if(t&&t!==d.id){const r=cv.querySelector(`[data-id="${t}"]`).getBoundingClientRect(),left=e.clientX<r.left+r.width/2;const first=S.set.dir==='rtl'?!left:left;commit(()=>{const m=mergeMove(d.id,t,first);if(m)sel=[m]})}
+ if(t&&t!==d.id){const r=cv.querySelector(`[data-id="${t}"]`).getBoundingClientRect(),left=e.clientX<r.left+r.width/2;const first=S.set.dir==='rtl'?!left:left;commit(()=>{const m=dropAct(d.id,t,first);if(m)sel=[m]})}
  else if(!t){const el=document.elementFromPoint(e.clientX,e.clientY);if(el&&el.closest('#cvw')&&N(d.id).parent)commit(()=>unhook(d.id),'Detached')}});
 addEventListener('pointercancel',()=>{dg=null;gh.hidden=true;document.body.classList.remove('drg');clearHov()});
 $('#cvw').addEventListener('click',e=>{if(justDragged)return;if(!e.target.closest('[data-id]')&&sel.length){sel=[];renderAll()}});
